@@ -310,10 +310,17 @@
   }
 
   fetch(`${apiBase}/api/widget/${encodeURIComponent(botId)}/config`)
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      if (data) config = { ...config, ...data };
+    .then((r) => {
+      if (r.status === 403) {
+        console.warn('[LeadBot] Blocked: this script is locked to another domain.');
+        return { __blocked: true };
+      }
+      return r.ok ? r.json() : null;
     })
-    .catch(() => {})
-    .finally(mountUI);
+    .then((data) => {
+      if (data && data.__blocked) return;
+      if (data) config = { ...config, ...data };
+      mountUI();
+    })
+    .catch(() => mountUI());
 })();

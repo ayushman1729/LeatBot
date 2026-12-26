@@ -60,6 +60,41 @@ app.get('/api/stats', (req, res) => {
   res.json({ totalBots, totalLeads, totalChats, totalMessages, newLeads, qualifiedLeads, conversionRate });
 });
 
+// ─── Domain Lock Helper ──────────────────────────────────────────────────────
+function normalizeDomainList(raw) {
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : String(raw).split(/[\n,]+/);
+  return arr
+    .map((d) => String(d).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, ''))
+    .filter(Boolean);
+}
+
+function extractRequestHost(req) {
+  const candidate = req.get('origin') || req.get('referer') || '';
+  if (!candidate) return '';
+  try {
+    return new URL(candidate).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function isDomainAllowed(bot, req) {
+  const allowed = normalizeDomainList(bot.allowedDomains);
+  if (allowed.length === 0) return true; // Unlocked (demo / testing)
+
+  const reqHost = extractRequestHost(req);
+  if (!reqHost) return true; // Direct API / local CLI test
+
+  const serverHost = (req.get('host') || '').split(':')[0].toLowerCase();
+  // Always allow owner's own dashboard / demo preview and localhost testing
+  if (reqHost === serverHost || reqHost === 'localhost' || reqHost === '127.0.0.1') {
+    return true;
+  }
+
+  return allowed.some((domain) => reqHost === domain || reqHost.endsWith('.' + domain));
+}
+
 // ─── Bots CRUD ────────────────────────────────────────────────────────────────
 app.get('/api/bots', (req, res) => {
   const db = readDb();
@@ -92,7 +127,8 @@ app.post('/api/bots', (req, res) => {
     placeholder,
     tone,
     capturePrompt,
-    starterQuestions
+    starterQuestions,
+    allowedDomains
   } = req.body || {};
 
   if (!name || !name.trim()) {
@@ -105,6 +141,7 @@ app.post('/api/bots', (req, res) => {
     name: name.trim(),
     companyName: (companyName || name).trim(),
     websiteUrl: (websiteUrl || '').trim(),
+    allowedDomains: normalizeDomainList(allowedDomains).join(', '),
     accentColor: /^#[0-9a-fA-F]{6}$/.test(accentColor || '') ? accentColor : '#6366f1',
     welcomeMessage: (welcomeMessage || `Hi there! Welcome to ${(companyName || name).trim()}. How can I help you today?`).trim(),
     placeholder: (placeholder || 'Ask a question or leave your phone/email...').trim(),
@@ -134,6 +171,9 @@ app.put('/api/bots/:id', (req, res) => {
     if (typeof req.body?.[field] === 'string') {
       bot[field] = req.body[field].trim();
     }
+  }
+  if (typeof req.body?.allowedDomains === 'string' || Array.isArray(req.body?.allowedDomains)) {
+    bot.allowedDomains = normalizeDomainList(req.body.allowedDomains).join(', ');
   }
   if (Array.isArray(req.body?.starterQuestions)) {
     bot.starterQuestions = req.body.starterQuestions.map((s) => String(s).trim()).filter(Boolean).slice(0, 4);
@@ -250,6 +290,9 @@ app.get('/api/widget/:botId/config', (req, res) => {
   const db = readDb();
   const bot = db.bots.find((b) => b.id === req.params.botId);
   if (!bot) return res.status(404).json({ error: 'Bot not found' });
+  if (!isDomainAllowed(bot, req)) {
+    return res.status(403).json({ error: 'This LeadBot script is locked to an authorized domain.' });
+  }
 
   res.json({
     id: bot.id,
@@ -267,6 +310,9 @@ app.post('/api/chat/:botId', async (req, res) => {
   const db = readDb();
   const bot = db.bots.find((b) => b.id === req.params.botId);
   if (!bot) return res.status(404).json({ error: 'Bot not found' });
+  if (!isDomainAllowed(bot, req)) {
+    return res.status(403).json({ error: 'This LeadBot script is locked to an authorized domain.' });
+  }
 
   const message = (req.body?.message || '').toString().trim();
   const visitorId = (req.body?.visitorId || genId('vis')).toString();

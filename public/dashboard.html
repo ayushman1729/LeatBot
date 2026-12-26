@@ -345,6 +345,7 @@
             <div class="field"><label>Website URL</label><input id="eb-url" placeholder="https://example.com" /></div>
             <div class="field"><label>Accent color</label><input id="eb-color" type="color" style="height:39px;padding:4px;" /></div>
           </div>
+          <div class="field"><label>Allowed domain lock (comma separated — blocks unauthorized websites)</label><input id="eb-domains" placeholder="e.g. clientwebsite.com (leave empty to allow any site for testing)" /></div>
           <div class="field"><label>Welcome message</label><textarea id="eb-welcome"></textarea></div>
           <div class="field"><label>Lead capture prompt</label><input id="eb-capture" /></div>
           <div class="field"><label>Starter questions (comma separated)</label><input id="eb-starters" placeholder="Pricing?, Timings?, Book a call" /></div>
@@ -476,6 +477,7 @@
       <form id="create-bot-form">
         <div class="field"><label>Bot / client name</label><input id="nb-name" placeholder="e.g. Apex Fitness Studio" required /></div>
         <div class="field"><label>Website URL (optional)</label><input id="nb-url" placeholder="https://apexfitness.com" /></div>
+        <div class="field"><label>Allowed domain lock (optional)</label><input id="nb-domains" placeholder="e.g. apexfitness.com" /></div>
         <div class="field"><label>Brand accent color</label><input id="nb-color" type="color" value="#0f766e" style="height:39px;padding:4px;" /></div>
         <div class="field"><label>Welcome message</label><textarea id="nb-welcome" placeholder="Hi! Ask about plans, timings, or book a trial session."></textarea></div>
         <div style="display:flex;gap:8px;justify-content:flex-end;">
@@ -615,6 +617,7 @@
       document.getElementById('eb-name').value = bot.name || '';
       document.getElementById('eb-company').value = bot.companyName || '';
       document.getElementById('eb-url').value = bot.websiteUrl || '';
+      document.getElementById('eb-domains').value = bot.allowedDomains || '';
       document.getElementById('eb-color').value = bot.accentColor || '#0f766e';
       document.getElementById('eb-welcome').value = bot.welcomeMessage || '';
       document.getElementById('eb-capture').value = bot.capturePrompt || '';
@@ -752,6 +755,7 @@
         name: document.getElementById('nb-name').value,
         companyName: document.getElementById('nb-name').value,
         websiteUrl: document.getElementById('nb-url').value,
+        allowedDomains: document.getElementById('nb-domains').value,
         accentColor: document.getElementById('nb-color').value,
         welcomeMessage: document.getElementById('nb-welcome').value
       };
@@ -776,6 +780,7 @@
         name: document.getElementById('eb-name').value,
         companyName: document.getElementById('eb-company').value,
         websiteUrl: document.getElementById('eb-url').value,
+        allowedDomains: document.getElementById('eb-domains').value,
         accentColor: document.getElementById('eb-color').value,
         welcomeMessage: document.getElementById('eb-welcome').value,
         capturePrompt: document.getElementById('eb-capture').value,
