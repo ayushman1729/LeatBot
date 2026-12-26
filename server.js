@@ -1,7 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-const { readDb, writeDb, genId } = require('./lib/store');
+const { readDb, writeDb, genId, genToken, hashPassword, verifyPassword } = require('./lib/store');
 const { crawlWebsite, generateReply } = require('./lib/ai');
 
 const app = express();
@@ -10,55 +10,6 @@ const PORT = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
-
-// ─── Health & Settings ────────────────────────────────────────────────────────
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, service: 'LeadBot AI', timestamp: new Date().toISOString() });
-});
-
-app.get('/api/settings', (req, res) => {
-  const db = readDb();
-  const key = db.settings.geminiApiKey || '';
-  res.json({
-    agencyName: db.settings.agencyName || 'LeadBot AI',
-    currency: db.settings.currency || 'INR',
-    plan: db.settings.plan || 'Pro',
-    hasGeminiKey: Boolean(key || process.env.GEMINI_API_KEY),
-    geminiKeyPreview: key ? `${key.slice(0, 6)}••••${key.slice(-4)}` : ''
-  });
-});
-
-app.put('/api/settings', (req, res) => {
-  const db = readDb();
-  const { agencyName, currency, geminiApiKey, clearGeminiKey } = req.body || {};
-  if (typeof agencyName === 'string') db.settings.agencyName = agencyName.trim() || 'LeadBot AI';
-  if (typeof currency === 'string' && ['INR', 'USD'].includes(currency)) db.settings.currency = currency;
-  if (clearGeminiKey) {
-    db.settings.geminiApiKey = '';
-  } else if (typeof geminiApiKey === 'string' && geminiApiKey.trim().length > 0) {
-    db.settings.geminiApiKey = geminiApiKey.trim();
-  }
-  writeDb(db);
-  res.json({
-    ok: true,
-    hasGeminiKey: Boolean(db.settings.geminiApiKey || process.env.GEMINI_API_KEY),
-    agencyName: db.settings.agencyName,
-    currency: db.settings.currency
-  });
-});
-
-// ─── Dashboard Stats ──────────────────────────────────────────────────────────
-app.get('/api/stats', (req, res) => {
-  const db = readDb();
-  const totalBots = db.bots.length;
-  const totalLeads = db.leads.length;
-  const totalChats = db.bots.reduce((sum, b) => sum + (b.stats?.totalChats || 0), 0);
-  const totalMessages = db.bots.reduce((sum, b) => sum + (b.stats?.totalMessages || 0), 0);
-  const newLeads = db.leads.filter((l) => l.status === 'new').length;
-  const qualifiedLeads = db.leads.filter((l) => l.status === 'qualified').length;
-  const conversionRate = totalChats > 0 ? Math.min(100, Math.round((totalLeads / totalChats) * 1000) / 10) : 0;
-  res.json({ totalBots, totalLeads, totalChats, totalMessages, newLeads, qualifiedLeads, conversionRate });
-});
 
 // ─── Domain Lock Helper ──────────────────────────────────────────────────────
 function normalizeDomainList(raw) {
@@ -87,7 +38,6 @@ function isDomainAllowed(bot, req) {
   if (!reqHost) return true; // Direct API / local CLI test
 
   const serverHost = (req.get('host') || '').split(':')[0].toLowerCase();
-  // Always allow owner's own dashboard / demo preview and localhost testing
   if (reqHost === serverHost || reqHost === 'localhost' || reqHost === '127.0.0.1') {
     return true;
   }
@@ -95,28 +45,199 @@ function isDomainAllowed(bot, req) {
   return allowed.some((domain) => reqHost === domain || reqHost.endsWith('.' + domain));
 }
 
-// ─── Bots CRUD ────────────────────────────────────────────────────────────────
-app.get('/api/bots', (req, res) => {
+// ─── Auth Helpers & Middleware ───────────────────────────────────────────────
+function sanitizeUser(u) {
+  return { id: u.id, name: u.name, email: u.email, createdAt: u.createdAt };
+}
+
+function extractToken(req) {
+  const auth = req.get('authorization') || '';
+  if (auth.toLowerCase().startsWith('bearer ')) {
+    return auth.slice(7).trim();
+  }
+  if (req.query && typeof req.query.token === 'string') {
+    return req.query.token.trim();
+  }
+  return '';
+}
+
+function requireAuth(req, res, next) {
+  const token = extractToken(req);
+  if (!token) {
+    return res.status(401).json({ error: 'Authentication required. Please log in.' });
+  }
   const db = readDb();
-  const bots = db.bots.map((bot) => ({
-    ...bot,
-    leadsCount: db.leads.filter((l) => l.botId === bot.id).length,
-    knowledgeCount: (bot.knowledge || []).length
-  }));
+  const session = (db.sessions || []).find((s) => s.token === token);
+  if (!session) {
+    return res.status(401).json({ error: 'Invalid or expired session. Please log in again.' });
+  }
+  const user = (db.users || []).find((u) => u.id === session.userId);
+  if (!user) {
+    return res.status(401).json({ error: 'User account not found.' });
+  }
+  req.user = user;
+  req.sessionToken = token;
+  next();
+}
+
+function userBotIds(db, userId) {
+  return new Set((db.bots || []).filter((b) => b.ownerId === userId).map((b) => b.id));
+}
+
+function getOwnedBot(db, botId, userId) {
+  const bot = (db.bots || []).find((b) => b.id === botId);
+  if (!bot) return { error: 'Bot not found', status: 404 };
+  if (bot.ownerId !== userId) return { error: 'Forbidden: you do not own this bot', status: 403 };
+  return { bot };
+}
+
+// ─── Health ───────────────────────────────────────────────────────────────────
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, service: 'LeadBot AI', auth: true, timestamp: new Date().toISOString() });
+});
+
+// ─── Auth Routes ──────────────────────────────────────────────────────────────
+app.post('/api/auth/register', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+
+  if (!name || name.length < 2) {
+    return res.status(400).json({ error: 'Please enter your name.' });
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+
+  const db = readDb();
+  if ((db.users || []).some((u) => u.email === email)) {
+    return res.status(409).json({ error: 'An account with this email already exists.' });
+  }
+
+  const now = new Date().toISOString();
+  const user = {
+    id: genId('usr'),
+    name,
+    email,
+    passwordHash: hashPassword(password),
+    createdAt: now
+  };
+  db.users.push(user);
+
+  const token = genToken();
+  db.sessions.push({ token, userId: user.id, createdAt: now });
+  writeDb(db);
+
+  res.status(201).json({ token, user: sanitizeUser(user) });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email and password are required.' });
+  }
+
+  const db = readDb();
+  const user = (db.users || []).find((u) => u.email === email);
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+
+  const token = genToken();
+  db.sessions.push({ token, userId: user.id, createdAt: new Date().toISOString() });
+  writeDb(db);
+
+  res.json({ token, user: sanitizeUser(user) });
+});
+
+app.post('/api/auth/logout', requireAuth, (req, res) => {
+  const db = readDb();
+  db.sessions = (db.sessions || []).filter((s) => s.token !== req.sessionToken);
+  writeDb(db);
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  res.json({ user: sanitizeUser(req.user) });
+});
+
+// ─── Settings (Protected) ─────────────────────────────────────────────────────
+app.get('/api/settings', requireAuth, (req, res) => {
+  const db = readDb();
+  const key = db.settings.geminiApiKey || '';
+  res.json({
+    agencyName: db.settings.agencyName || 'LeadBot AI',
+    currency: db.settings.currency || 'INR',
+    plan: db.settings.plan || 'Pro',
+    hasGeminiKey: Boolean(key || process.env.GEMINI_API_KEY),
+    geminiKeyPreview: key ? `${key.slice(0, 6)}••••${key.slice(-4)}` : ''
+  });
+});
+
+app.put('/api/settings', requireAuth, (req, res) => {
+  const db = readDb();
+  const { agencyName, currency, geminiApiKey, clearGeminiKey } = req.body || {};
+  if (typeof agencyName === 'string') db.settings.agencyName = agencyName.trim() || 'LeadBot AI';
+  if (typeof currency === 'string' && ['INR', 'USD'].includes(currency)) db.settings.currency = currency;
+  if (clearGeminiKey) {
+    db.settings.geminiApiKey = '';
+  } else if (typeof geminiApiKey === 'string' && geminiApiKey.trim().length > 0) {
+    db.settings.geminiApiKey = geminiApiKey.trim();
+  }
+  writeDb(db);
+  res.json({
+    ok: true,
+    hasGeminiKey: Boolean(db.settings.geminiApiKey || process.env.GEMINI_API_KEY),
+    agencyName: db.settings.agencyName,
+    currency: db.settings.currency
+  });
+});
+
+// ─── Dashboard Stats (Scoped to Logged-in User) ───────────────────────────────
+app.get('/api/stats', requireAuth, (req, res) => {
+  const db = readDb();
+  const myBots = db.bots.filter((b) => b.ownerId === req.user.id);
+  const myIds = new Set(myBots.map((b) => b.id));
+  const myLeads = db.leads.filter((l) => myIds.has(l.botId));
+
+  const totalBots = myBots.length;
+  const totalLeads = myLeads.length;
+  const totalChats = myBots.reduce((sum, b) => sum + (b.stats?.totalChats || 0), 0);
+  const totalMessages = myBots.reduce((sum, b) => sum + (b.stats?.totalMessages || 0), 0);
+  const newLeads = myLeads.filter((l) => l.status === 'new').length;
+  const qualifiedLeads = myLeads.filter((l) => l.status === 'qualified').length;
+  const conversionRate = totalChats > 0 ? Math.min(100, Math.round((totalLeads / totalChats) * 1000) / 10) : 0;
+  res.json({ totalBots, totalLeads, totalChats, totalMessages, newLeads, qualifiedLeads, conversionRate });
+});
+
+// ─── Bots CRUD (Strictly Scoped to Owner) ─────────────────────────────────────
+app.get('/api/bots', requireAuth, (req, res) => {
+  const db = readDb();
+  const bots = db.bots
+    .filter((b) => b.ownerId === req.user.id)
+    .map((bot) => ({
+      ...bot,
+      leadsCount: db.leads.filter((l) => l.botId === bot.id).length,
+      knowledgeCount: (bot.knowledge || []).length
+    }));
   res.json(bots);
 });
 
-app.get('/api/bots/:id', (req, res) => {
+app.get('/api/bots/:id', requireAuth, (req, res) => {
   const db = readDb();
-  const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'Bot not found' });
+  const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
+  if (error) return res.status(status).json({ error });
   res.json({
     ...bot,
     leadsCount: db.leads.filter((l) => l.botId === bot.id).length
   });
 });
 
-app.post('/api/bots', (req, res) => {
+app.post('/api/bots', requireAuth, (req, res) => {
   const db = readDb();
   const {
     name,
@@ -138,11 +259,12 @@ app.post('/api/bots', (req, res) => {
   const now = new Date().toISOString();
   const bot = {
     id: genId('bot'),
+    ownerId: req.user.id,
     name: name.trim(),
     companyName: (companyName || name).trim(),
     websiteUrl: (websiteUrl || '').trim(),
     allowedDomains: normalizeDomainList(allowedDomains).join(', '),
-    accentColor: /^#[0-9a-fA-F]{6}$/.test(accentColor || '') ? accentColor : '#6366f1',
+    accentColor: /^#[0-9a-fA-F]{6}$/.test(accentColor || '') ? accentColor : '#0f766e',
     welcomeMessage: (welcomeMessage || `Hi there! Welcome to ${(companyName || name).trim()}. How can I help you today?`).trim(),
     placeholder: (placeholder || 'Ask a question or leave your phone/email...').trim(),
     tone: ['friendly', 'professional', 'concise'].includes(tone) ? tone : 'friendly',
@@ -161,10 +283,10 @@ app.post('/api/bots', (req, res) => {
   res.status(201).json(bot);
 });
 
-app.put('/api/bots/:id', (req, res) => {
+app.put('/api/bots/:id', requireAuth, (req, res) => {
   const db = readDb();
-  const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'Bot not found' });
+  const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
+  if (error) return res.status(status).json({ error });
 
   const fields = ['name', 'companyName', 'websiteUrl', 'accentColor', 'welcomeMessage', 'placeholder', 'tone', 'capturePrompt'];
   for (const field of fields) {
@@ -183,22 +305,23 @@ app.put('/api/bots/:id', (req, res) => {
   res.json(bot);
 });
 
-app.delete('/api/bots/:id', (req, res) => {
+app.delete('/api/bots/:id', requireAuth, (req, res) => {
   const db = readDb();
-  const idx = db.bots.findIndex((b) => b.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'Bot not found' });
-  const [removed] = db.bots.splice(idx, 1);
-  db.leads = db.leads.filter((l) => l.botId !== removed.id);
-  db.conversations = db.conversations.filter((c) => c.botId !== removed.id);
+  const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
+  if (error) return res.status(status).json({ error });
+
+  db.bots = db.bots.filter((b) => b.id !== bot.id);
+  db.leads = db.leads.filter((l) => l.botId !== bot.id);
+  db.conversations = db.conversations.filter((c) => c.botId !== bot.id);
   writeDb(db);
-  res.json({ ok: true, id: removed.id });
+  res.json({ ok: true, id: bot.id });
 });
 
-// ─── Knowledge Base & URL Crawler ─────────────────────────────────────────────
-app.post('/api/bots/:id/knowledge', (req, res) => {
+// ─── Knowledge Base & URL Crawler (Protected) ─────────────────────────────────
+app.post('/api/bots/:id/knowledge', requireAuth, (req, res) => {
   const db = readDb();
-  const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'Bot not found' });
+  const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
+  if (error) return res.status(status).json({ error });
 
   const { type, title, question, answer } = req.body || {};
   if (!answer || !answer.trim()) {
@@ -222,10 +345,10 @@ app.post('/api/bots/:id/knowledge', (req, res) => {
   res.status(201).json(entry);
 });
 
-app.delete('/api/bots/:id/knowledge/:kbId', (req, res) => {
+app.delete('/api/bots/:id/knowledge/:kbId', requireAuth, (req, res) => {
   const db = readDb();
-  const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'Bot not found' });
+  const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
+  if (error) return res.status(status).json({ error });
 
   const before = (bot.knowledge || []).length;
   bot.knowledge = (bot.knowledge || []).filter((k) => k.id !== req.params.kbId);
@@ -235,10 +358,10 @@ app.delete('/api/bots/:id/knowledge/:kbId', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/bots/:id/crawl', async (req, res) => {
+app.post('/api/bots/:id/crawl', requireAuth, async (req, res) => {
   const db = readDb();
-  const bot = db.bots.find((b) => b.id === req.params.id);
-  if (!bot) return res.status(404).json({ error: 'Bot not found' });
+  const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
+  if (error) return res.status(status).json({ error });
 
   const targetUrl = req.body?.url || bot.websiteUrl;
   try {
@@ -247,7 +370,7 @@ app.post('/api/bots/:id/crawl', async (req, res) => {
     const added = [];
 
     if (result.description) {
-      const entry = {
+      added.push({
         id: genId('kb'),
         type: 'text',
         title: `${result.title} — Overview`,
@@ -255,8 +378,7 @@ app.post('/api/bots/:id/crawl', async (req, res) => {
         answer: result.description,
         source: result.url,
         createdAt: now
-      };
-      added.push(entry);
+      });
     }
 
     result.chunks.slice(0, 8).forEach((chunk, idx) => {
@@ -285,7 +407,7 @@ app.post('/api/bots/:id/crawl', async (req, res) => {
   }
 });
 
-// ─── Public Widget Config ─────────────────────────────────────────────────────
+// ─── Public Widget Config (Domain Locked) ─────────────────────────────────────
 app.get('/api/widget/:botId/config', (req, res) => {
   const db = readDb();
   const bot = db.bots.find((b) => b.id === req.params.botId);
@@ -305,7 +427,7 @@ app.get('/api/widget/:botId/config', (req, res) => {
   });
 });
 
-// ─── Public AI Chat Endpoint ──────────────────────────────────────────────────
+// ─── Public AI Chat Endpoint (Domain Locked) ──────────────────────────────────
 app.post('/api/chat/:botId', async (req, res) => {
   const db = readDb();
   const bot = db.bots.find((b) => b.id === req.params.botId);
@@ -326,9 +448,7 @@ app.post('/api/chat/:botId', async (req, res) => {
       id: genId('conv'),
       botId: bot.id,
       visitorId,
-      messages: [
-        { role: 'assistant', text: bot.welcomeMessage, ts: now }
-      ],
+      messages: [{ role: 'assistant', text: bot.welcomeMessage, ts: now }],
       createdAt: now,
       updatedAt: now
     };
@@ -397,11 +517,12 @@ app.post('/api/chat/:botId', async (req, res) => {
   });
 });
 
-// ─── Leads CRM Endpoints ──────────────────────────────────────────────────────
-app.get('/api/leads', (req, res) => {
+// ─── Leads CRM Endpoints (Strictly Scoped to Owner) ───────────────────────────
+app.get('/api/leads', requireAuth, (req, res) => {
   const db = readDb();
+  const myIds = userBotIds(db, req.user.id);
   const { botId, status, q } = req.query;
-  let leads = [...db.leads];
+  let leads = db.leads.filter((l) => myIds.has(l.botId));
 
   if (botId) leads = leads.filter((l) => l.botId === botId);
   if (status) leads = leads.filter((l) => l.status === status);
@@ -414,10 +535,12 @@ app.get('/api/leads', (req, res) => {
   res.json(leads);
 });
 
-app.put('/api/leads/:id', (req, res) => {
+app.put('/api/leads/:id', requireAuth, (req, res) => {
   const db = readDb();
+  const myIds = userBotIds(db, req.user.id);
   const lead = db.leads.find((l) => l.id === req.params.id);
   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  if (!myIds.has(lead.botId)) return res.status(403).json({ error: 'Forbidden' });
   const { status } = req.body || {};
   if (['new', 'contacted', 'qualified', 'closed'].includes(status)) {
     lead.status = status;
@@ -426,36 +549,67 @@ app.put('/api/leads/:id', (req, res) => {
   res.json(lead);
 });
 
-app.delete('/api/leads/:id', (req, res) => {
+app.delete('/api/leads/:id', requireAuth, (req, res) => {
   const db = readDb();
-  const before = db.leads.length;
+  const myIds = userBotIds(db, req.user.id);
+  const lead = db.leads.find((l) => l.id === req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  if (!myIds.has(lead.botId)) return res.status(403).json({ error: 'Forbidden' });
   db.leads = db.leads.filter((l) => l.id !== req.params.id);
-  if (db.leads.length === before) return res.status(404).json({ error: 'Lead not found' });
   writeDb(db);
   res.json({ ok: true });
 });
 
-app.get('/api/leads/export.csv', (req, res) => {
+app.get('/api/leads/export.csv', requireAuth, (req, res) => {
   const db = readDb();
+  const myIds = userBotIds(db, req.user.id);
   const escapeCsv = (val = '') => `"${String(val).replace(/"/g, '""')}"`;
   const headers = ['Name', 'Phone', 'Email', 'Bot', 'Status', 'Message', 'Source URL', 'Created At'];
-  const rows = db.leads.map((l) => [
-    l.name, l.phone, l.email, l.botName, l.status, l.lastMessage, l.sourceUrl, l.createdAt
-  ].map(escapeCsv).join(','));
+  const rows = db.leads
+    .filter((l) => myIds.has(l.botId))
+    .map((l) => [l.name, l.phone, l.email, l.botName, l.status, l.lastMessage, l.sourceUrl, l.createdAt].map(escapeCsv).join(','));
 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="leadbot-leads.csv"');
   res.send([headers.join(','), ...rows].join('\n'));
 });
 
-app.get('/api/conversations/:id', (req, res) => {
+// ─── Conversations / Messages Endpoints (Strictly Scoped to Owner) ────────────
+app.get('/api/conversations', requireAuth, (req, res) => {
   const db = readDb();
+  const myBots = db.bots.filter((b) => b.ownerId === req.user.id);
+  const botMap = new Map(myBots.map((b) => [b.id, b.name]));
+  const convs = db.conversations
+    .filter((c) => botMap.has(c.botId))
+    .map((c) => {
+      const userMsgs = (c.messages || []).filter((m) => m.role === 'user');
+      return {
+        id: c.id,
+        botId: c.botId,
+        botName: botMap.get(c.botId),
+        visitorId: c.visitorId,
+        messageCount: (c.messages || []).length,
+        lastMessage: userMsgs[userMsgs.length - 1]?.text || c.messages?.[c.messages.length - 1]?.text || '',
+        updatedAt: c.updatedAt || c.createdAt
+      };
+    });
+  res.json(convs);
+});
+
+app.get('/api/conversations/:id', requireAuth, (req, res) => {
+  const db = readDb();
+  const myIds = userBotIds(db, req.user.id);
   const conv = db.conversations.find((c) => c.id === req.params.id);
   if (!conv) return res.status(404).json({ error: 'Conversation not found' });
+  if (!myIds.has(conv.botId)) return res.status(403).json({ error: 'Forbidden' });
   res.json(conv);
 });
 
 // ─── Clean Page Routes ────────────────────────────────────────────────────────
+app.get('/login', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'login.html'));
+});
+
 app.get('/dashboard', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'dashboard.html'));
 });
@@ -466,6 +620,7 @@ app.get('/demo', (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`LeadBot AI running at http://localhost:${PORT}`);
+  console.log(`Login: http://localhost:${PORT}/login`);
   console.log(`Dashboard: http://localhost:${PORT}/dashboard`);
   console.log(`Live Widget Demo: http://localhost:${PORT}/demo`);
 });

@@ -247,6 +247,10 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         Leads CRM
       </button>
+      <button class="nav-btn" data-tab="messages">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        Messages
+      </button>
       <button class="nav-btn" data-tab="settings">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         Settings
@@ -256,6 +260,13 @@
       <label style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:0.05em;">Active Bot</label>
       <select class="bot-picker" id="global-bot-select"></select>
       <a href="/demo" target="_blank" class="btn btn-outline btn-sm" id="preview-link">Live client preview ↗</a>
+      <div style="margin-top:8px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div style="min-width:0;">
+          <div id="user-name" style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Account</div>
+          <div id="user-email" style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+        </div>
+        <button class="btn btn-outline btn-sm" id="btn-logout" style="padding:5px 9px;font-size:11.5px;">Log out</button>
+      </div>
     </div>
   </aside>
 
@@ -266,7 +277,7 @@
         <div class="topbar-sub" id="page-sub">Track chats, captured leads, and active bots.</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <a href="/api/leads/export.csv" class="btn btn-outline btn-sm">Export CSV</a>
+        <a id="export-csv-link" href="/api/leads/export.csv" class="btn btn-outline btn-sm">Export CSV</a>
         <button class="btn btn-dark btn-sm" id="btn-new-bot">+ New bot</button>
       </div>
     </div>
@@ -446,6 +457,22 @@
       </div>
     </div>
 
+    <!-- MESSAGES -->
+    <div class="tab-pane" id="tab-messages">
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>Visitor Messages</h2><p class="hint">Private chat logs for your bots only — other accounts cannot view these.</p></div>
+          <button class="btn btn-outline btn-sm" onclick="loadConversations()">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Bot</th><th>Last message</th><th>Messages</th><th>Action</th></tr></thead>
+            <tbody id="convs-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <!-- SETTINGS -->
     <div class="tab-pane" id="tab-settings">
       <div class="panel" style="max-width:600px;">
@@ -505,6 +532,31 @@
     let bots = [];
     let activeBotId = '';
     let sandboxVisitorId = 'sandbox_' + Date.now().toString(36);
+    const authToken = localStorage.getItem('leadbot_token') || '';
+
+    if (!authToken) {
+      window.location.replace('/login');
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = { ...(options.headers || {}), Authorization: `Bearer ${authToken}` };
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) {
+        localStorage.removeItem('leadbot_token');
+        localStorage.removeItem('leadbot_user');
+        window.location.replace('/login');
+        throw new Error('Unauthorized');
+      }
+      return res;
+    }
+
+    document.getElementById('export-csv-link').href = `/api/leads/export.csv?token=${encodeURIComponent(authToken)}`;
+    document.getElementById('btn-logout').addEventListener('click', async () => {
+      try { await apiFetch('/api/auth/logout', { method: 'POST' }); } catch {}
+      localStorage.removeItem('leadbot_token');
+      localStorage.removeItem('leadbot_user');
+      window.location.replace('/login');
+    });
 
     function toast(msg) {
       const el = document.getElementById('toast');
@@ -529,6 +581,7 @@
       knowledge: ['Knowledge Base', 'Import website URLs or write exact Q&A entries.'],
       embed: ['Embed & Test', 'Copy your 1-line script and test live lead capture.'],
       leads: ['Leads CRM', 'Follow up with visitors captured automatically from chat.'],
+      messages: ['Messages', 'Read every private visitor conversation across your bots.'],
       settings: ['Settings', 'Brand defaults and optional Gemini API key.']
     };
 
@@ -539,6 +592,7 @@
       document.getElementById('page-title').textContent = title;
       document.getElementById('page-sub').textContent = sub;
       if (tab === 'leads') loadLeads();
+      if (tab === 'messages') loadConversations();
       if (tab === 'embed') resetSandbox();
     }
     document.querySelectorAll('.nav-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
@@ -559,7 +613,7 @@
     }
 
     async function loadStats() {
-      const s = await fetch('/api/stats').then((r) => r.json());
+      const s = await apiFetch('/api/stats').then((r) => r.json());
       document.getElementById('st-bots').textContent = s.totalBots;
       document.getElementById('st-chats').textContent = s.totalChats;
       document.getElementById('st-msgs').textContent = `${s.totalMessages} messages total`;
@@ -569,7 +623,7 @@
     }
 
     async function loadBots() {
-      bots = await fetch('/api/bots').then((r) => r.json());
+      bots = await apiFetch('/api/bots').then((r) => r.json());
       if (!activeBotId || !bots.some((b) => b.id === activeBotId)) activeBotId = bots[0]?.id || '';
       document.getElementById('global-bot-select').innerHTML = bots.map((b) => `<option value="${b.id}" ${b.id === activeBotId ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
       renderActiveBot();
@@ -643,7 +697,7 @@
     window.deleteKb = async function (kbId) {
       const bot = getActiveBot();
       if (!bot) return;
-      await fetch(`/api/bots/${bot.id}/knowledge/${kbId}`, { method: 'DELETE' });
+      await apiFetch(`/api/bots/${bot.id}/knowledge/${kbId}`, { method: 'DELETE' });
       toast('Entry removed');
       await loadBots();
     };
@@ -654,7 +708,7 @@
       const params = new URLSearchParams();
       if (q) params.set('q', q);
       if (status) params.set('status', status);
-      const leads = await fetch(`/api/leads?${params}`).then((r) => r.json());
+      const leads = await apiFetch(`/api/leads?${params}`).then((r) => r.json());
 
       document.getElementById('overview-leads').innerHTML = leads.slice(0, 5).map((l) => `
         <tr>
@@ -696,18 +750,18 @@
     }
 
     window.updateLeadStatus = async function (id, status) {
-      await fetch(`/api/leads/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
+      await apiFetch(`/api/leads/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
       toast('Status updated');
       loadStats();
     };
     window.deleteLead = async function (id) {
-      await fetch(`/api/leads/${id}`, { method: 'DELETE' });
+      await apiFetch(`/api/leads/${id}`, { method: 'DELETE' });
       toast('Lead deleted');
       loadLeads();
       loadStats();
     };
     window.viewTranscript = async function (convId) {
-      const res = await fetch(`/api/conversations/${convId}`);
+      const res = await apiFetch(`/api/conversations/${convId}`);
       if (!res.ok) return toast('Transcript unavailable');
       const conv = await res.json();
       document.getElementById('transcript-body').innerHTML = (conv.messages || []).map((m) => `
@@ -715,6 +769,18 @@
       `).join('');
       openModal('transcript-modal');
     };
+
+    async function loadConversations() {
+      const convs = await apiFetch('/api/conversations').then((r) => r.json());
+      document.getElementById('convs-tbody').innerHTML = convs.map((c) => `
+        <tr>
+          <td><strong>${esc(c.botName)}</strong></td>
+          <td style="color:var(--ink-2);max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.lastMessage)}</td>
+          <td style="font-family:'JetBrains Mono',monospace;font-size:12px;">${c.messageCount}</td>
+          <td><button class="btn btn-outline btn-sm" onclick="viewTranscript('${c.id}')">Open chat</button></td>
+        </tr>
+      `).join('') || '<tr><td colspan="4" style="color:var(--muted);">No visitor messages yet.</td></tr>';
+    }
 
     function resetSandbox() {
       const bot = getActiveBot();
@@ -730,7 +796,7 @@
     }
 
     async function loadSettings() {
-      const s = await fetch('/api/settings').then((r) => r.json());
+      const s = await apiFetch('/api/settings').then((r) => r.json());
       document.getElementById('set-agency').value = s.agencyName || 'LeadBot';
       document.getElementById('set-currency').value = s.currency || 'INR';
       document.getElementById('gemini-status').textContent = s.hasGeminiKey ? `(Connected: ${s.geminiKeyPreview || 'env'})` : '(Using local matcher)';
@@ -759,7 +825,7 @@
         accentColor: document.getElementById('nb-color').value,
         welcomeMessage: document.getElementById('nb-welcome').value
       };
-      const res = await fetch('/api/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await apiFetch('/api/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (res.ok) {
         const created = await res.json();
         activeBotId = created.id;
@@ -786,14 +852,14 @@
         capturePrompt: document.getElementById('eb-capture').value,
         starterQuestions: document.getElementById('eb-starters').value.split(',').map((s) => s.trim()).filter(Boolean)
       };
-      const res = await fetch(`/api/bots/${bot.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await apiFetch(`/api/bots/${bot.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (res.ok) { toast('Bot settings saved'); await loadBots(); }
     });
 
     document.getElementById('btn-delete-bot').addEventListener('click', async () => {
       const bot = getActiveBot();
       if (!bot || bots.length <= 1) return toast('Keep at least one bot active.');
-      await fetch(`/api/bots/${bot.id}`, { method: 'DELETE' });
+      await apiFetch(`/api/bots/${bot.id}`, { method: 'DELETE' });
       activeBotId = '';
       toast('Bot deleted');
       await loadBots();
@@ -812,7 +878,7 @@
       status.style.color = '#6b7280';
       status.textContent = 'Reading webpage content...';
       try {
-        const res = await fetch(`/api/bots/${bot.id}/crawl`, {
+        const res = await apiFetch(`/api/bots/${bot.id}/crawl`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url: document.getElementById('crawl-url').value })
         });
@@ -842,7 +908,7 @@
         question: document.getElementById('kb-question').value,
         answer: document.getElementById('kb-answer').value
       };
-      const res = await fetch(`/api/bots/${bot.id}/knowledge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await apiFetch(`/api/bots/${bot.id}/knowledge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (res.ok) { e.target.reset(); toast('FAQ saved'); await loadBots(); }
     });
 
@@ -881,23 +947,32 @@
         currency: document.getElementById('set-currency').value,
         geminiApiKey: document.getElementById('set-gemini').value
       };
-      await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      await apiFetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       document.getElementById('set-gemini').value = '';
       toast('Settings saved');
       loadSettings();
     });
 
     document.getElementById('btn-clear-gemini').addEventListener('click', async () => {
-      await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clearGeminiKey: true }) });
+      await apiFetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clearGeminiKey: true }) });
       toast('API key removed');
       loadSettings();
     });
 
     (async () => {
+      if (!authToken) return;
+      try {
+        const me = await apiFetch('/api/auth/me').then((r) => r.json());
+        if (me.user) {
+          document.getElementById('user-name').textContent = me.user.name || 'Account';
+          document.getElementById('user-email').textContent = me.user.email || '';
+        }
+      } catch { return; }
       renderActivityChart();
       await loadBots();
       await loadStats();
       await loadLeads();
+      await loadConversations();
       await loadSettings();
       resetSandbox();
     })();
