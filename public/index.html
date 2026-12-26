@@ -423,30 +423,27 @@
     <div class="container">
       <div class="sec-head center">
         <div class="sec-label">Pricing</div>
-        <h2>Straightforward plans for India & global buyers</h2>
-        <div class="toggle">
-          <button class="active" id="cur-inr">India (₹ INR)</button>
-          <button id="cur-usd">Global ($ USD)</button>
-        </div>
+        <h2>Simple, transparent pricing in India</h2>
+        <p class="sec-sub">Start with a 30-day free trial. Pay securely via UPI, QR, or Cards.</p>
       </div>
       <div class="grid-3">
         <div class="card price-card">
-          <h3>Starter</h3>
-          <div class="price-num" data-inr="₹0" data-usd="$0">₹0<span>/mo</span></div>
-          <p>Test the widget on one site before upgrading.</p>
+          <h3>Free Trial</h3>
+          <div class="price-num">₹0<span>/ 1st month</span></div>
+          <p>Try LeatBot risk-free on your website for 30 days.</p>
           <ul class="price-list">
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>30-day full free trial</li>
             <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>1 website bot</li>
-            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>20 chats / month</li>
             <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>Automatic lead CRM</li>
             <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>LeatBot footer badge</li>
           </ul>
-          <a href="/dashboard" class="btn btn-outline" style="width:100%;">Start free</a>
+          <a href="/login" class="btn btn-outline" style="width:100%;">Start 30-day free trial</a>
         </div>
 
         <div class="card price-card featured">
           <span class="tag">Recommended</span>
           <h3>Pro</h3>
-          <div class="price-num" data-inr="₹499" data-usd="$9">₹499<span>/mo</span></div>
+          <div class="price-num">₹499<span>/mo</span></div>
           <p>For growing clinics, stores, coaches, and SaaS sites.</p>
           <ul class="price-list">
             <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>5 website bots</li>
@@ -460,7 +457,7 @@
 
         <div class="card price-card">
           <h3>Agency</h3>
-          <div class="price-num" data-inr="₹1,999" data-usd="$29">₹1,999<span>/mo</span></div>
+          <div class="price-num">₹1,999<span>/mo</span></div>
           <p>Manage AI chat & lead capture for dozens of clients.</p>
           <ul class="price-list">
             <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>Unlimited client bots</li>
@@ -509,18 +506,6 @@
       e.target.textContent = 'Copied';
       setTimeout(() => (e.target.textContent = 'Copy'), 1500);
     });
-
-    const curInr = document.getElementById('cur-inr');
-    const curUsd = document.getElementById('cur-usd');
-    function setCurrency(mode) {
-      curInr.classList.toggle('active', mode === 'inr');
-      curUsd.classList.toggle('active', mode === 'usd');
-      document.querySelectorAll('.price-num').forEach((el) => {
-        el.innerHTML = `${el.dataset[mode]}<span>/mo</span>`;
-      });
-    }
-    curInr.addEventListener('click', () => setCurrency('inr'));
-    curUsd.addEventListener('click', () => setCurrency('usd'));
 
     // Smart top-right auth buttons on landing page
     (function () {

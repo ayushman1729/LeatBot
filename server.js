@@ -777,26 +777,18 @@ app.post('/api/chat/:botId', chatLimiter, async (req, res) => {
   if (!message) return res.status(400).json({ error: 'Message is required' });
 
   const owner = (db.users || []).find((u) => u.id === bot.ownerId);
-  const ownerPlan = (owner?.plan || 'free').toLowerCase();
+  const ownerPlan = (owner?.plan || 'trial').toLowerCase();
 
-  // Enforce 20 free chats/month on Starter (free) plan
-  const FREE_MONTHLY_CHAT_LIMIT = 20;
+  // Enforce 30-day Free Trial on Starter/trial accounts (unlimited chats during trial)
+  const FREE_TRIAL_DAYS = 30;
   const nowDate = new Date();
-  const monthKey = `${nowDate.getUTCFullYear()}-${String(nowDate.getUTCMonth() + 1).padStart(2, '0')}`;
-  if (ownerPlan === 'free' && !req.body?.isDashboardTest) {
-    const myBotIds = new Set(db.bots.filter((b) => b.ownerId === bot.ownerId).map((b) => b.id));
-    const monthlyChats = db.conversations.filter((c) => {
-      if (!myBotIds.has(c.botId)) return false;
-      const d = new Date(c.createdAt || 0);
-      const ck = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-      return ck === monthKey;
-    }).length;
-    // Block new conversations after 20/month (allow existing open conv to finish)
-    const isExistingConv = db.conversations.some((c) => c.botId === bot.id && c.visitorId === visitorId);
-    if (!isExistingConv && monthlyChats >= FREE_MONTHLY_CHAT_LIMIT) {
+  if ((ownerPlan === 'free' || ownerPlan === 'trial') && !req.body?.isDashboardTest && owner?.createdAt) {
+    const trialStart = new Date(owner.createdAt).getTime();
+    const trialEnds = trialStart + FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
+    if (Date.now() > trialEnds) {
       return res.status(402).json({
-        error: 'Monthly free limit (20 chats/month) reached. Please upgrade to LeatBot Pro (₹499/mo) to continue.',
-        limitReached: true,
+        error: 'Your 30-day free trial has ended. Please upgrade to LeatBot Pro (₹499/mo) to continue.',
+        trialEnded: true,
         upgradeUrl: 'https://rzp.io/rzp/Jgx5HEEM'
       });
     }
