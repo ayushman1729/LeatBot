@@ -354,7 +354,13 @@
             <div class="field"><label>Bot name</label><input id="eb-name" required /></div>
             <div class="field"><label>Company name</label><input id="eb-company" required /></div>
             <div class="field"><label>Website URL</label><input id="eb-url" placeholder="https://example.com" /></div>
-            <div class="field"><label>Accent color</label><input id="eb-color" type="color" style="height:39px;padding:4px;" /></div>
+            <div class="field">
+              <label>Accent color (picker or hex code)</label>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input id="eb-color" type="color" style="width:48px;height:39px;padding:3px;flex-shrink:0;" />
+                <input id="eb-color-hex" type="text" placeholder="#0f766e" maxlength="7" style="font-family:'JetBrains Mono',monospace;" />
+              </div>
+            </div>
           </div>
           <div class="field"><label>Allowed domain lock (comma separated — blocks unauthorized websites)</label><input id="eb-domains" placeholder="e.g. clientwebsite.com (leave empty to allow any site for testing)" /></div>
           <div class="field"><label>Welcome message</label><textarea id="eb-welcome"></textarea></div>
@@ -548,7 +554,13 @@
         <div class="field"><label>Bot / client name</label><input id="nb-name" placeholder="e.g. Apex Fitness Studio" required /></div>
         <div class="field"><label>Website URL (optional)</label><input id="nb-url" placeholder="https://apexfitness.com" /></div>
         <div class="field"><label>Allowed domain lock (optional)</label><input id="nb-domains" placeholder="e.g. apexfitness.com" /></div>
-        <div class="field"><label>Brand accent color</label><input id="nb-color" type="color" value="#0f766e" style="height:39px;padding:4px;" /></div>
+        <div class="field">
+          <label>Brand accent color (picker or hex code)</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input id="nb-color" type="color" value="#0f766e" style="width:48px;height:39px;padding:3px;flex-shrink:0;" />
+            <input id="nb-color-hex" type="text" value="#0f766e" placeholder="#0f766e" maxlength="7" style="font-family:'JetBrains Mono',monospace;" />
+          </div>
+        </div>
         <div class="field"><label>Welcome message</label><textarea id="nb-welcome" placeholder="Hi! Ask about plans, timings, or book a trial session."></textarea></div>
         <div style="display:flex;gap:8px;justify-content:flex-end;">
           <button class="btn btn-outline" type="button" onclick="closeModal('new-bot-modal')">Cancel</button>
@@ -716,6 +728,7 @@
       document.getElementById('eb-url').value = bot.websiteUrl || '';
       document.getElementById('eb-domains').value = bot.allowedDomains || '';
       document.getElementById('eb-color').value = bot.accentColor || '#0f766e';
+      document.getElementById('eb-color-hex').value = bot.accentColor || '#0f766e';
       document.getElementById('eb-welcome').value = bot.welcomeMessage || '';
       document.getElementById('eb-instructions').value = bot.customInstructions || '';
       document.getElementById('eb-capture').value = bot.capturePrompt || '';
@@ -876,6 +889,22 @@
       document.getElementById('tg-status').textContent = s.hasTelegram ? '(Connected ✓)' : '';
     }
 
+    // Keep color picker and manual hex code input in sync
+    function bindColorSync(pickerId, hexId) {
+      const picker = document.getElementById(pickerId);
+      const hex = document.getElementById(hexId);
+      picker.addEventListener('input', () => { hex.value = picker.value; });
+      hex.addEventListener('input', () => {
+        const v = hex.value.trim();
+        const normalized = v.startsWith('#') ? v : '#' + v;
+        if (/^#[0-9a-fA-F]{6}$/.test(normalized)) {
+          picker.value = normalized;
+        }
+      });
+    }
+    bindColorSync('eb-color', 'eb-color-hex');
+    bindColorSync('nb-color', 'nb-color-hex');
+
     document.getElementById('global-bot-select').addEventListener('change', (e) => selectBot(e.target.value));
     document.getElementById('btn-new-bot').addEventListener('click', () => openModal('new-bot-modal'));
     document.getElementById('overview-copy-embed').addEventListener('click', () => {
@@ -896,7 +925,7 @@
         companyName: document.getElementById('nb-name').value,
         websiteUrl: document.getElementById('nb-url').value,
         allowedDomains: document.getElementById('nb-domains').value,
-        accentColor: document.getElementById('nb-color').value,
+        accentColor: /^#[0-9a-fA-F]{6}$/.test(document.getElementById('nb-color-hex').value.trim()) ? document.getElementById('nb-color-hex').value.trim() : document.getElementById('nb-color').value,
         welcomeMessage: document.getElementById('nb-welcome').value
       };
       const res = await apiFetch('/api/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -921,7 +950,7 @@
         companyName: document.getElementById('eb-company').value,
         websiteUrl: document.getElementById('eb-url').value,
         allowedDomains: document.getElementById('eb-domains').value,
-        accentColor: document.getElementById('eb-color').value,
+        accentColor: /^#[0-9a-fA-F]{6}$/.test(document.getElementById('eb-color-hex').value.trim()) ? document.getElementById('eb-color-hex').value.trim() : document.getElementById('eb-color').value,
         welcomeMessage: document.getElementById('eb-welcome').value,
         customInstructions: document.getElementById('eb-instructions').value,
         capturePrompt: document.getElementById('eb-capture').value,
