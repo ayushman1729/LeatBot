@@ -101,6 +101,10 @@
       nameWrap.style.display = mode === 'signup' ? 'block' : 'none';
       heading.textContent = mode === 'signup' ? 'Create your private workspace' : 'Sign in to your workspace';
       submitBtn.textContent = mode === 'signup' ? 'Create account' : 'Log in';
+      document.getElementById('f-pass').setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
+      document.getElementById('f-email').value = '';
+      document.getElementById('f-pass').value = '';
+      document.getElementById('f-name').value = '';
     }
     tabLogin.addEventListener('click', () => setMode('login'));
     tabSignup.addEventListener('click', () => setMode('signup'));
