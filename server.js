@@ -15,9 +15,15 @@ app.use(express.static(path.join(__dirname, 'public')));
 function normalizeDomainList(raw) {
   if (!raw) return [];
   const arr = Array.isArray(raw) ? raw : String(raw).split(/[\n,]+/);
-  return arr
-    .map((d) => String(d).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, ''))
-    .filter(Boolean);
+  return Array.from(new Set(
+    arr
+      .map((d) => String(d).trim().toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/\/.*$/, '')
+        .replace(/:\d+$/, '')
+        .replace(/^www\./, ''))
+      .filter(Boolean)
+  ));
 }
 
 function extractRequestHost(req) {
@@ -34,10 +40,10 @@ function isDomainAllowed(bot, req) {
   const allowed = normalizeDomainList(bot.allowedDomains);
   if (allowed.length === 0) return true; // Unlocked (demo / testing)
 
-  const reqHost = extractRequestHost(req);
+  const reqHost = extractRequestHost(req).replace(/^www\./, '');
   if (!reqHost) return true; // Direct API / local CLI test
 
-  const serverHost = (req.get('host') || '').split(':')[0].toLowerCase();
+  const serverHost = (req.get('host') || '').split(':')[0].toLowerCase().replace(/^www\./, '');
   if (reqHost === serverHost || reqHost === 'localhost' || reqHost === '127.0.0.1') {
     return true;
   }
@@ -401,7 +407,7 @@ app.post('/api/bots', requireAuth, (req, res) => {
     customInstructions: (customInstructions || '').trim(),
     starterQuestions: Array.isArray(starterQuestions) && starterQuestions.length > 0
       ? starterQuestions.map((s) => String(s).trim()).filter(Boolean).slice(0, 4)
-      : ['What are your prices?', 'How does this work?', 'I want to talk to your team'],
+      : ['Show prices & plans', 'Services & warranty details', 'Book a call / callback'],
     knowledge: [],
     stats: { totalChats: 0, totalMessages: 0 },
     createdAt: now,

@@ -64,7 +64,7 @@
     }
 
     /* Main */
-    main { flex: 1; padding: 28px 34px; max-width: 1180px; width: 100%; margin: 0 auto; overflow-x: hidden; }
+    main { flex: 1; min-width: 0; padding: 28px 30px; max-width: 1220px; width: 100%; margin: 0 auto; overflow-x: hidden; }
     @media (max-width: 640px) { main { padding: 18px 14px; } }
 
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 24px; }
@@ -101,12 +101,14 @@
     .panel {
       background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
       padding: 22px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(17,19,24,0.03);
+      min-width: 0; max-width: 100%;
     }
     .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
     .panel h2 { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
     .hint { color: var(--muted); font-size: 13px; margin-top: 2px; }
 
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-2 > * { min-width: 0; }
     @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
 
     .field { margin-bottom: 14px; }
@@ -122,14 +124,15 @@
     .tab-pane.active { display: block; }
 
     /* Table */
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 520px; }
     th {
-      text-align: left; color: var(--muted); font-weight: 600; padding: 10px 12px;
-      border-bottom: 1px solid var(--border); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em;
+      text-align: left; color: var(--muted); font-weight: 600; padding: 9px 10px;
+      border-bottom: 1px solid var(--border); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap;
     }
-    td { padding: 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    td { padding: 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
     tr:last-child td { border-bottom: none; }
+    #overview-leads, #tab-overview table { min-width: 0; }
 
     .avatar-cell { display: flex; align-items: center; gap: 10px; }
     .lead-avatar {
@@ -796,10 +799,12 @@
                 ${['new', 'contacted', 'qualified', 'closed'].map((s) => `<option value="${s}" ${l.status === s ? 'selected' : ''}>${s}</option>`).join('')}
               </select>
             </td>
-            <td style="white-space:nowrap;display:flex;gap:6px;">
-              ${wa ? `<a class="btn btn-accent btn-sm" href="${wa}" target="_blank">WhatsApp</a>` : ''}
-              ${l.conversationId ? `<button class="btn btn-outline btn-sm" onclick="viewTranscript('${l.conversationId}')">Chat</button>` : ''}
-              <button class="btn btn-danger btn-sm" onclick="deleteLead('${l.id}')">×</button>
+            <td style="white-space:nowrap;">
+              <div style="display:flex;gap:6px;align-items:center;">
+                ${wa ? `<a class="btn btn-accent btn-sm" href="${wa}" target="_blank">WhatsApp</a>` : ''}
+                ${l.conversationId ? `<button class="btn btn-outline btn-sm" onclick="viewTranscript('${l.conversationId}')">Chat</button>` : ''}
+                <button class="btn btn-danger btn-sm" onclick="deleteLead('${l.id}')">×</button>
+              </div>
             </td>
           </tr>
         `;
