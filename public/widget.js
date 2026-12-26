@@ -220,7 +220,7 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           </button>
         </form>
-        <div class="lb-footer">Powered by <a href="${apiBase}" target="_blank" rel="noopener">LeadBot AI</a></div>
+        <div class="lb-footer">Powered by <a href="${apiBase}" target="_blank" rel="noopener">LeatBot AI</a></div>
       </div>
       <button class="lb-launcher" id="lb-launcher" aria-label="Open chat">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -418,7 +418,7 @@
   fetch(`${apiBase}/api/widget/${encodeURIComponent(botId)}/config`)
     .then((r) => {
       if (r.status === 403) {
-        console.warn('[LeadBot] Blocked: this script is locked to another domain.');
+        console.warn('[LeatBot] Blocked: this script is locked to another domain.');
         return { __blocked: true };
       }
       return r.ok ? r.json() : null;

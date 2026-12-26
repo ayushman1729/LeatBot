@@ -159,7 +159,7 @@ function getOwnedBot(db, botId, userId) {
 
 // ─── Health ───────────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, service: 'LeadBot AI', auth: true, storage: getStorageMode(), timestamp: new Date().toISOString() });
+  res.json({ ok: true, service: 'LeatBot AI', auth: true, storage: getStorageMode(), timestamp: new Date().toISOString() });
 });
 
 // ─── Auth Routes ──────────────────────────────────────────────────────────────
@@ -299,7 +299,7 @@ app.get('/api/settings', requireAuth, (req, res) => {
   const fallbackKey = (db.settings?.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
   const key = userKey || fallbackKey;
   res.json({
-    agencyName: user.agencyName || db.settings.agencyName || 'LeadBot AI',
+    agencyName: user.agencyName || db.settings.agencyName || 'LeatBot AI',
     currency: user.currency || db.settings.currency || 'INR',
     plan: db.settings.plan || 'Pro',
     hasGeminiKey: Boolean(key),
@@ -321,7 +321,7 @@ app.put('/api/settings', requireAuth, (req, res) => {
     alertWebhookUrl, telegramBotToken, telegramChatId, clearTelegram
   } = req.body || {};
 
-  if (typeof agencyName === 'string') user.agencyName = agencyName.trim() || 'LeadBot AI';
+  if (typeof agencyName === 'string') user.agencyName = agencyName.trim() || 'LeatBot AI';
   if (typeof currency === 'string' && ['INR', 'USD'].includes(currency)) user.currency = currency;
   if (typeof alertWebhookUrl === 'string') user.alertWebhookUrl = alertWebhookUrl.trim();
 
@@ -348,7 +348,7 @@ app.put('/api/settings', requireAuth, (req, res) => {
     ok: true,
     hasGeminiKey: Boolean(getEffectiveGeminiKey(db, user)),
     hasTelegram: Boolean(user.telegramBotToken && user.telegramChatId),
-    agencyName: user.agencyName || 'LeadBot AI',
+    agencyName: user.agencyName || 'LeatBot AI',
     currency: user.currency || 'INR'
   });
 });
@@ -390,8 +390,8 @@ app.post('/api/settings/test-alert', requireAuth, async (req, res) => {
   }
   await notifyNewLead(
     user,
-    { id: 'test', companyName: 'LeadBot Test Alert' },
-    { name: 'Test Customer', phone: '9876543210', email: 'test@example.com', lastMessage: 'This is a test notification from LeadBot AI.' }
+    { id: 'test', companyName: 'LeatBot Test Alert' },
+    { name: 'Test Customer', phone: '9876543210', email: 'test@example.com', lastMessage: 'This is a test notification from LeatBot AI.' }
   );
   res.json({ ok: true, message: 'Test alert sent!' });
 });
@@ -698,7 +698,7 @@ app.get('/api/widget/:botId/config', (req, res) => {
   const bot = db.bots.find((b) => b.id === req.params.botId);
   if (!bot) return res.status(404).json({ error: 'Bot not found' });
   if (!isDomainAllowed(bot, req)) {
-    return res.status(403).json({ error: 'This LeadBot script is locked to an authorized domain.' });
+    return res.status(403).json({ error: 'This LeatBot script is locked to an authorized domain.' });
   }
 
   res.json({
@@ -718,7 +718,7 @@ app.post('/api/widget/:botId/lead', chatLimiter, (req, res) => {
   const bot = db.bots.find((b) => b.id === req.params.botId);
   if (!bot) return res.status(404).json({ error: 'Bot not found' });
   if (!isDomainAllowed(bot, req)) {
-    return res.status(403).json({ error: 'This LeadBot script is locked to an authorized domain.' });
+    return res.status(403).json({ error: 'This LeatBot script is locked to an authorized domain.' });
   }
 
   const name = String(req.body?.name || '').trim();
@@ -768,7 +768,7 @@ app.post('/api/chat/:botId', chatLimiter, async (req, res) => {
   const bot = db.bots.find((b) => b.id === req.params.botId);
   if (!bot) return res.status(404).json({ error: 'Bot not found' });
   if (!isDomainAllowed(bot, req)) {
-    return res.status(403).json({ error: 'This LeadBot script is locked to an authorized domain.' });
+    return res.status(403).json({ error: 'This LeatBot script is locked to an authorized domain.' });
   }
 
   const message = (req.body?.message || '').toString().trim();
@@ -1041,7 +1041,7 @@ app.get('/terms', (req, res) => {
 
 initStore().then(() => {
   app.listen(PORT, () => {
-    console.log(`LeadBot AI running at http://localhost:${PORT} (storage: ${getStorageMode()})`);
+    console.log(`LeatBot AI running at http://localhost:${PORT} (storage: ${getStorageMode()})`);
     console.log(`Login: http://localhost:${PORT}/login`);
     console.log(`Dashboard: http://localhost:${PORT}/dashboard`);
     console.log(`Live Widget Demo: http://localhost:${PORT}/demo`);

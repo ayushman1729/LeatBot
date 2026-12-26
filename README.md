@@ -1,4 +1,4 @@
-# LeadBot AI
+# LeatBot AI
 
 Self-hosted AI Support & Lead-Capture Chatbot SaaS platform with:
 - Modern SaaS landing page (`/`) with INR/USD pricing toggle and live embedded demo widget

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Workspace — LeadBot</title>
+  <title>Workspace — LeatBot</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -243,7 +243,7 @@
       <span class="brand-mark">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       </span>
-      LeadBot
+      LeatBot
     </a>
     <nav class="side-nav">
       <button class="nav-btn active" data-tab="overview">
@@ -949,7 +949,7 @@
 
     async function loadSettings() {
       const s = await apiFetch('/api/settings').then((r) => r.json());
-      document.getElementById('set-agency').value = s.agencyName || 'LeadBot';
+      document.getElementById('set-agency').value = s.agencyName || 'LeatBot';
       document.getElementById('set-currency').value = s.currency || 'INR';
       document.getElementById('gemini-status').textContent = s.hasGeminiKey ? `(Connected: ${s.geminiKeyPreview || 'env'}${s.isOwnKey ? ' · Private' : ' · Server'})` : '(Using local matcher)';
       document.getElementById('set-webhook').value = s.alertWebhookUrl || '';
