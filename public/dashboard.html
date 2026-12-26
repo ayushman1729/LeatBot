@@ -65,7 +65,23 @@
 
     /* Main */
     main { flex: 1; min-width: 0; padding: 28px 30px; max-width: 1220px; width: 100%; margin: 0 auto; overflow-x: hidden; }
-    @media (max-width: 640px) { main { padding: 18px 14px; } }
+    @media (max-width: 640px) {
+      main { padding: 16px 12px; }
+      aside { scrollbar-width: none; }
+      aside::-webkit-scrollbar { display: none; }
+      .nav-btn { padding: 8px 10px; font-size: 12.5px; flex-shrink: 0; }
+      .topbar { margin-bottom: 16px; }
+      .topbar h1 { font-size: 20px; }
+      .stats-grid { gap: 10px; margin-bottom: 14px; }
+      .stat-card { padding: 14px 12px; }
+      .stat-value { font-size: 22px; }
+      .panel { padding: 16px 14px; border-radius: 12px; margin-bottom: 14px; }
+      .kb-item { flex-direction: column; gap: 10px; }
+      .kb-item .btn { align-self: flex-start; }
+      .sandbox { height: 350px; }
+      .modal { padding: 18px 16px; border-radius: 14px; }
+      #import-form input[type="file"] { width: 100%; }
+    }
 
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 24px; }
     .topbar h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.025em; }
