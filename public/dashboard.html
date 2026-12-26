@@ -358,6 +358,7 @@
           </div>
           <div class="field"><label>Allowed domain lock (comma separated — blocks unauthorized websites)</label><input id="eb-domains" placeholder="e.g. clientwebsite.com (leave empty to allow any site for testing)" /></div>
           <div class="field"><label>Welcome message</label><textarea id="eb-welcome"></textarea></div>
+          <div class="field"><label>Custom AI instructions (tone, rules, special offers, Hinglish/English)</label><textarea id="eb-instructions" placeholder="e.g. Answer concisely in Hinglish/English. Never guess prices. Ask for phone number for quotes or installation."></textarea></div>
           <div class="field"><label>Lead capture prompt</label><input id="eb-capture" /></div>
           <div class="field"><label>Starter questions (comma separated)</label><input id="eb-starters" placeholder="Pricing?, Timings?, Book a call" /></div>
           <div style="display:flex;gap:10px;align-items:center;">
@@ -374,9 +375,12 @@
         <div class="panel">
           <h2>Import from website URL</h2>
           <p class="hint" style="margin-bottom:14px;">Crawl any public webpage to pull text into your bot's memory.</p>
-          <form id="crawl-form" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <form id="crawl-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <input id="crawl-url" type="url" placeholder="https://yourcompany.com" required style="flex:1;min-width:190px;background:var(--bg);border:1px solid var(--border-strong);color:var(--ink);padding:9px 12px;border-radius:8px;font-size:13.5px;" />
             <button class="btn btn-accent" type="submit" id="crawl-btn">Crawl & train</button>
+            <label style="width:100%;font-size:12.5px;color:var(--ink-2);display:flex;align-items:center;gap:6px;margin-top:2px;">
+              <input type="checkbox" id="crawl-replace" checked /> Replace previous crawled entries from this URL (no duplicates)
+            </label>
           </form>
           <div id="crawl-status" style="margin-top:10px;font-size:13px;color:var(--muted);"></div>
         </div>
@@ -503,8 +507,10 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-dark" type="submit">Save settings</button>
+            <button class="btn btn-accent" type="button" id="btn-test-gemini">Test API key</button>
             <button class="btn btn-outline" type="button" id="btn-clear-gemini">Remove API key</button>
           </div>
+          <div id="gemini-test-result" style="margin-top:10px;font-size:13px;"></div>
         </form>
       </div>
     </div>
@@ -687,6 +693,7 @@
       document.getElementById('eb-domains').value = bot.allowedDomains || '';
       document.getElementById('eb-color').value = bot.accentColor || '#0f766e';
       document.getElementById('eb-welcome').value = bot.welcomeMessage || '';
+      document.getElementById('eb-instructions').value = bot.customInstructions || '';
       document.getElementById('eb-capture').value = bot.capturePrompt || '';
       document.getElementById('eb-starters').value = (bot.starterQuestions || []).join(', ');
       document.getElementById('crawl-url').value = bot.websiteUrl || '';
@@ -889,6 +896,7 @@
         allowedDomains: document.getElementById('eb-domains').value,
         accentColor: document.getElementById('eb-color').value,
         welcomeMessage: document.getElementById('eb-welcome').value,
+        customInstructions: document.getElementById('eb-instructions').value,
         capturePrompt: document.getElementById('eb-capture').value,
         starterQuestions: document.getElementById('eb-starters').value.split(',').map((s) => s.trim()).filter(Boolean)
       };
@@ -920,7 +928,10 @@
       try {
         const res = await apiFetch(`/api/bots/${bot.id}/crawl`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: document.getElementById('crawl-url').value })
+          body: JSON.stringify({
+            url: document.getElementById('crawl-url').value,
+            replaceOld: document.getElementById('crawl-replace').checked
+          })
         });
         const data = await res.json();
         if (!res.ok) {
@@ -991,6 +1002,25 @@
       document.getElementById('set-gemini').value = '';
       toast('Settings saved');
       loadSettings();
+    });
+
+    document.getElementById('btn-test-gemini').addEventListener('click', async () => {
+      const out = document.getElementById('gemini-test-result');
+      out.style.color = '#6b7280';
+      out.textContent = 'Testing Gemini API key...';
+      const typed = document.getElementById('set-gemini').value.trim();
+      const res = await apiFetch('/api/settings/test-gemini', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(typed ? { geminiApiKey: typed } : {})
+      });
+      const data = await res.json();
+      if (data.ok) {
+        out.style.color = '#0f766e';
+        out.textContent = '✓ ' + data.message;
+      } else {
+        out.style.color = '#dc2626';
+        out.textContent = '✗ ' + (data.error || 'Key test failed');
+      }
     });
 
     document.getElementById('btn-clear-gemini').addEventListener('click', async () => {

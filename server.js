@@ -197,6 +197,34 @@ app.put('/api/settings', requireAuth, (req, res) => {
   });
 });
 
+app.post('/api/settings/test-gemini', requireAuth, async (req, res) => {
+  const db = readDb();
+  const apiKey = (req.body?.geminiApiKey || db.settings.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return res.status(400).json({ ok: false, error: 'No Gemini API key configured yet.' });
+  }
+  try {
+    const r = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: 'Reply with OK only.' }] }],
+          generationConfig: { maxOutputTokens: 10 }
+        })
+      }
+    );
+    if (!r.ok) {
+      const errData = await r.json().catch(() => ({}));
+      return res.status(400).json({ ok: false, error: errData?.error?.message || `Gemini API returned HTTP ${r.status}` });
+    }
+    res.json({ ok: true, message: 'Gemini API key is valid and connected!' });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || 'Could not reach Gemini API.' });
+  }
+});
+
 // ─── Dashboard Stats (Scoped to Logged-in User) ───────────────────────────────
 app.get('/api/stats', requireAuth, (req, res) => {
   const db = readDb();
@@ -248,6 +276,7 @@ app.post('/api/bots', requireAuth, (req, res) => {
     placeholder,
     tone,
     capturePrompt,
+    customInstructions,
     starterQuestions,
     allowedDomains
   } = req.body || {};
@@ -269,6 +298,7 @@ app.post('/api/bots', requireAuth, (req, res) => {
     placeholder: (placeholder || 'Ask a question or leave your phone/email...').trim(),
     tone: ['friendly', 'professional', 'concise'].includes(tone) ? tone : 'friendly',
     capturePrompt: (capturePrompt || 'Share your name and phone/email and our team will reach out shortly!').trim(),
+    customInstructions: (customInstructions || '').trim(),
     starterQuestions: Array.isArray(starterQuestions) && starterQuestions.length > 0
       ? starterQuestions.map((s) => String(s).trim()).filter(Boolean).slice(0, 4)
       : ['What are your prices?', 'How does this work?', 'I want to talk to your team'],
@@ -288,7 +318,7 @@ app.put('/api/bots/:id', requireAuth, (req, res) => {
   const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
   if (error) return res.status(status).json({ error });
 
-  const fields = ['name', 'companyName', 'websiteUrl', 'accentColor', 'welcomeMessage', 'placeholder', 'tone', 'capturePrompt'];
+  const fields = ['name', 'companyName', 'websiteUrl', 'accentColor', 'welcomeMessage', 'placeholder', 'tone', 'capturePrompt', 'customInstructions'];
   for (const field of fields) {
     if (typeof req.body?.[field] === 'string') {
       bot[field] = req.body[field].trim();
@@ -397,11 +427,15 @@ app.post('/api/bots/:id/crawl', requireAuth, async (req, res) => {
       return res.status(422).json({ error: 'Could not extract readable text from that URL. Try adding FAQs manually.' });
     }
 
-    bot.knowledge = [...added, ...(bot.knowledge || [])];
+    const replaceOld = Boolean(req.body?.replaceOld);
+    const existingKb = replaceOld
+      ? (bot.knowledge || []).filter((k) => k.source !== result.url)
+      : (bot.knowledge || []);
+    bot.knowledge = [...added, ...existingKb];
     bot.websiteUrl = result.url;
     bot.updatedAt = now;
     writeDb(db);
-    res.json({ ok: true, url: result.url, title: result.title, addedCount: added.length, entries: added });
+    res.json({ ok: true, url: result.url, title: result.title, addedCount: added.length, replaced: replaceOld, entries: added });
   } catch (err) {
     res.status(400).json({ error: err.message || 'Failed to crawl website' });
   }
