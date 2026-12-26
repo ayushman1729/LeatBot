@@ -1,7 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-const { readDb, writeDb, genId, genToken, hashPassword, verifyPassword } = require('./lib/store');
+const { initStore, getStorageMode, readDb, writeDb, genId, genToken, hashPassword, verifyPassword } = require('./lib/store');
 const { crawlWebsite, generateReply } = require('./lib/ai');
 
 const app = express();
@@ -93,7 +93,7 @@ function getOwnedBot(db, botId, userId) {
 
 // ─── Health ───────────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, service: 'LeadBot AI', auth: true, timestamp: new Date().toISOString() });
+  res.json({ ok: true, service: 'LeadBot AI', auth: true, storage: getStorageMode(), timestamp: new Date().toISOString() });
 });
 
 // ─── Auth Routes ──────────────────────────────────────────────────────────────
@@ -743,9 +743,11 @@ app.get('/demo', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'demo.html'));
 });
 
-app.listen(PORT, () => {
-  console.log(`LeadBot AI running at http://localhost:${PORT}`);
-  console.log(`Login: http://localhost:${PORT}/login`);
-  console.log(`Dashboard: http://localhost:${PORT}/dashboard`);
-  console.log(`Live Widget Demo: http://localhost:${PORT}/demo`);
+initStore().then(() => {
+  app.listen(PORT, () => {
+    console.log(`LeadBot AI running at http://localhost:${PORT} (storage: ${getStorageMode()})`);
+    console.log(`Login: http://localhost:${PORT}/login`);
+    console.log(`Dashboard: http://localhost:${PORT}/dashboard`);
+    console.log(`Live Widget Demo: http://localhost:${PORT}/demo`);
+  });
 });
