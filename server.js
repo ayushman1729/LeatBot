@@ -168,6 +168,59 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'LeatBot AI', auth: true, storage: getStorageMode(), timestamp: new Date().toISOString() });
 });
 
+// ─── Unified Email Sender (Brevo primary → Resend fallback) ───────────────────
+function hasEmailProvider() {
+  return Boolean((process.env.BREVO_API_KEY || '').trim() || (process.env.RESEND_API_KEY || '').trim());
+}
+
+async function sendEmail({ to, subject, text, html }) {
+  const brevoKey = (process.env.BREVO_API_KEY || '').trim();
+  const resendKey = (process.env.RESEND_API_KEY || '').trim();
+
+  if (brevoKey) {
+    const senderEmail = (process.env.BREVO_SENDER_EMAIL || process.env.EMAIL_FROM || 'ayushman7310@gmail.com').trim();
+    const senderName = (process.env.BREVO_SENDER_NAME || 'LeatBot').trim();
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': brevoKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sender: { name: senderName, email: senderEmail },
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+        htmlContent: html || `<p>${String(text || '').replace(/\n/g, '<br>')}</p>`
+      })
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err?.message || `Brevo API returned HTTP ${r.status}`);
+    }
+    return { ok: true, provider: 'brevo' };
+  }
+
+  if (resendKey) {
+    const fromEmail = (process.env.RESEND_FROM || 'LeatBot <onboarding@resend.dev>').trim();
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [to],
+        subject,
+        text,
+        html: html || undefined
+      })
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err?.message || `Resend API returned HTTP ${r.status}`);
+    }
+    return { ok: true, provider: 'resend' };
+  }
+
+  throw new Error('No email API key configured on server (add BREVO_API_KEY or RESEND_API_KEY in Render Environment).');
+}
+
 // ─── Auth Routes ──────────────────────────────────────────────────────────────
 const signupOtps = new Map(); // email -> { otp, expiresAt }
 
@@ -180,33 +233,22 @@ app.post('/api/auth/send-signup-otp', authLimiter, async (req, res) => {
   if ((db.users || []).some((u) => u.email === email)) {
     return res.status(409).json({ ok: false, error: 'An account with this email already exists. Please log in.' });
   }
-  const resendKey = (process.env.RESEND_API_KEY || '').trim();
-  if (!resendKey) {
-    return res.status(400).json({ ok: false, error: 'RESEND_API_KEY is not set in Render Environment yet.' });
+  if (!hasEmailProvider()) {
+    return res.status(400).json({ ok: false, error: 'Email OTP service is not configured yet (add BREVO_API_KEY in Render Environment).' });
   }
 
   const otp = String(Math.floor(100000 + Math.random() * 900000));
   signupOtps.set(email, { otp, expiresAt: Date.now() + 15 * 60 * 1000 });
 
   try {
-    const fromEmail = (process.env.RESEND_FROM || 'LeatBot <onboarding@resend.dev>').trim();
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [email],
-        subject: `LeatBot Signup Code: ${otp}`,
-        text: `Your LeatBot account verification OTP is ${otp}. It expires in 15 minutes.`
-      })
+    await sendEmail({
+      to: email,
+      subject: `LeatBot Signup Code: ${otp}`,
+      text: `Your LeatBot account verification OTP is ${otp}. It expires in 15 minutes.`
     });
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      return res.status(400).json({ ok: false, error: err?.message || `Email API returned HTTP ${r.status}` });
-    }
     res.json({ ok: true, message: `6-digit OTP sent to ${email}!` });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message || 'Could not send OTP email.' });
+    res.status(400).json({ ok: false, error: err.message || 'Could not send OTP email.' });
   }
 });
 
@@ -226,8 +268,8 @@ app.post('/api/auth/register', authLimiter, (req, res) => {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   }
 
-  // Enforce 6-digit email OTP verification whenever RESEND_API_KEY is configured
-  const requireOtp = Boolean((process.env.RESEND_API_KEY || '').trim());
+  // Enforce 6-digit email OTP verification whenever an email provider is configured
+  const requireOtp = hasEmailProvider();
   if (requireOtp) {
     const rec = signupOtps.get(email);
     if (!rec) return res.status(400).json({ error: 'Please click "Send OTP" and verify your email first.' });
@@ -299,9 +341,8 @@ app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ ok: false, error: 'Please enter a valid email address.' });
   }
-  const resendKey = (process.env.RESEND_API_KEY || '').trim();
-  if (!resendKey) {
-    return res.status(400).json({ ok: false, error: 'Email reset requires RESEND_API_KEY to be set in Render Environment Variables.' });
+  if (!hasEmailProvider()) {
+    return res.status(400).json({ ok: false, error: 'Email reset requires BREVO_API_KEY or RESEND_API_KEY in Render Environment Variables.' });
   }
   const db = readDb();
   const user = (db.users || []).find((u) => u.email === email);
@@ -315,24 +356,14 @@ app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
   writeDb(db);
 
   try {
-    const fromEmail = (process.env.RESEND_FROM || 'LeatBot <onboarding@resend.dev>').trim();
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [email],
-        subject: `LeatBot Password Reset Code: ${otp}`,
-        text: `Your LeatBot password reset OTP is ${otp}. It expires in 15 minutes.`
-      })
+    await sendEmail({
+      to: email,
+      subject: `LeatBot Password Reset Code: ${otp}`,
+      text: `Your LeatBot password reset OTP is ${otp}. It expires in 15 minutes.`
     });
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      return res.status(400).json({ ok: false, error: err?.message || `Email API returned HTTP ${r.status}` });
-    }
     res.json({ ok: true, message: `6-digit reset OTP sent to ${email}!` });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message || 'Could not send reset email.' });
+    res.status(400).json({ ok: false, error: err.message || 'Could not send reset email.' });
   }
 });
 
@@ -411,32 +442,22 @@ async function notifyNewLead(owner, bot, lead) {
     }
   }
 
-  // 3) Optional Email Alert via Resend HTTP API (only after per-user OTP verification!)
-  const resendKey = (owner.resendApiKey || process.env.RESEND_API_KEY || '').trim();
+  // 3) Optional Email Alert (Brevo primary → Resend fallback, only after per-user OTP verification!)
   const toEmail = (owner.alertEmail || '').trim();
-  const fromEmail = (process.env.RESEND_FROM || 'LeatBot Alerts <onboarding@resend.dev>').trim();
-  if (owner.alertEmailVerified && resendKey && toEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+  if (owner.alertEmailVerified && hasEmailProvider() && toEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
     try {
-      await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: [toEmail],
-          subject: `New Lead on ${bot.companyName || bot.name}: ${lead.name || 'Visitor'}`,
-          text,
-          html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#111318;">
-            <h2 style="margin:0 0 12px;">New Lead Captured — ${bot.companyName || bot.name}</h2>
-            <p><strong>Name:</strong> ${lead.name || 'Visitor'}<br>
-            <strong>Phone:</strong> ${lead.phone || '—'}<br>
-            <strong>Email:</strong> ${lead.email || '—'}<br>
-            <strong>Message:</strong> ${(lead.lastMessage || '').replace(/</g, '&lt;')}</p>
-            <p style="font-size:12px;color:#6b7280;">View full chat in your LeatBot dashboard.</p>
-          </div>`
-        })
+      await sendEmail({
+        to: toEmail,
+        subject: `New Lead on ${bot.companyName || bot.name}: ${lead.name || 'Visitor'}`,
+        text,
+        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#111318;">
+          <h2 style="margin:0 0 12px;">New Lead Captured — ${bot.companyName || bot.name}</h2>
+          <p><strong>Name:</strong> ${lead.name || 'Visitor'}<br>
+          <strong>Phone:</strong> ${lead.phone || '—'}<br>
+          <strong>Email:</strong> ${lead.email || '—'}<br>
+          <strong>Message:</strong> ${(lead.lastMessage || '').replace(/</g, '&lt;')}</p>
+          <p style="font-size:12px;color:#6b7280;">View full chat in your LeatBot dashboard.</p>
+        </div>`
       });
     } catch (err) {
       console.error('[Alert] Email failed:', err.message);
@@ -567,39 +588,25 @@ app.post('/api/settings/send-email-otp', requireAuth, async (req, res) => {
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ ok: false, error: 'Please enter a valid email address.' });
   }
-  const resendKey = (req.body?.resendApiKey || user.resendApiKey || process.env.RESEND_API_KEY || '').trim();
-  if (!resendKey) {
-    return res.status(400).json({ ok: false, error: 'Add a Resend API Key (free at resend.com) first.' });
+  if (!hasEmailProvider()) {
+    return res.status(400).json({ ok: false, error: 'Add BREVO_API_KEY or RESEND_API_KEY in Render Environment first.' });
   }
 
   const otp = String(Math.floor(100000 + Math.random() * 900000));
   user.pendingAlertEmail = email;
   user.emailOtp = otp;
   user.emailOtpExpiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-  if (req.body?.resendApiKey && String(req.body.resendApiKey).trim()) {
-    user.resendApiKey = String(req.body.resendApiKey).trim();
-  }
   writeDb(db);
 
   try {
-    const fromEmail = (process.env.RESEND_FROM || 'LeatBot Alerts <onboarding@resend.dev>').trim();
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [email],
-        subject: `LeatBot Verification Code: ${otp}`,
-        text: `Your LeatBot alert email verification code is ${otp}. It expires in 15 minutes.`
-      })
+    await sendEmail({
+      to: email,
+      subject: `LeatBot Verification Code: ${otp}`,
+      text: `Your LeatBot alert email verification code is ${otp}. It expires in 15 minutes.`
     });
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      return res.status(400).json({ ok: false, error: err?.message || `Email API returned HTTP ${r.status}` });
-    }
     res.json({ ok: true, message: `6-digit OTP sent to ${email}!` });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message || 'Could not send OTP email.' });
+    res.status(400).json({ ok: false, error: err.message || 'Could not send OTP email.' });
   }
 });
 
