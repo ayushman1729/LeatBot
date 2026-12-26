@@ -311,12 +311,8 @@
       isOpen = typeof force === 'boolean' ? force : !isOpen;
       win.classList.toggle('open', isOpen);
       if (isOpen) {
-        if (visitorProfile && visitorProfile.email) {
-          renderInitial();
-          setTimeout(() => input.focus(), 160);
-        } else {
-          showPrechatMode();
-        }
+        renderInitial();
+        setTimeout(() => input.focus(), 160);
       }
     }
 
