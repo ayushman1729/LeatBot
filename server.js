@@ -9,6 +9,61 @@ const PORT = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
+
+// ─── Production Security Headers ─────────────────────────────────────────────
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  next();
+});
+
+// ─── Lightweight Rate Limiter (Zero Extra Dependencies) ───────────────────────
+function createRateLimiter({ windowMs, max, message }) {
+  const hits = new Map();
+  // Periodic cleanup every 5 minutes
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of hits.entries()) {
+      if (now > entry.resetAt) hits.delete(key);
+    }
+  }, 5 * 60 * 1000).unref();
+
+  return (req, res, next) => {
+    const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const now = Date.now();
+    let entry = hits.get(ip);
+    if (!entry || now > entry.resetAt) {
+      entry = { count: 1, resetAt: now + windowMs };
+      hits.set(ip, entry);
+      return next();
+    }
+    entry.count += 1;
+    if (entry.count > max) {
+      return res.status(429).json({ error: message || 'Too many requests. Please try again shortly.' });
+    }
+    next();
+  };
+}
+
+const authLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: 'Too many login/signup attempts. Please wait a few minutes.'
+});
+const chatLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 40,
+  message: 'Too many messages sent quickly. Please slow down.'
+});
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
+function pruneExpiredSessions(db) {
+  const now = Date.now();
+  db.sessions = (db.sessions || []).filter((s) => !s.expiresAt || new Date(s.expiresAt).getTime() > now);
+}
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ─── Domain Lock Helper ──────────────────────────────────────────────────────
@@ -77,6 +132,11 @@ function requireAuth(req, res, next) {
   if (!session) {
     return res.status(401).json({ error: 'Invalid or expired session. Please log in again.' });
   }
+  if (session.expiresAt && new Date(session.expiresAt).getTime() <= Date.now()) {
+    db.sessions = (db.sessions || []).filter((s) => s.token !== token);
+    writeDb(db);
+    return res.status(401).json({ error: 'Session expired. Please log in again.' });
+  }
   const user = (db.users || []).find((u) => u.id === session.userId);
   if (!user) {
     return res.status(401).json({ error: 'User account not found.' });
@@ -103,7 +163,7 @@ app.get('/api/health', (req, res) => {
 });
 
 // ─── Auth Routes ──────────────────────────────────────────────────────────────
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', authLimiter, (req, res) => {
   const name = String(req.body?.name || '').trim();
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
@@ -133,14 +193,16 @@ app.post('/api/auth/register', (req, res) => {
   };
   db.users.push(user);
 
+  pruneExpiredSessions(db);
   const token = genToken();
-  db.sessions.push({ token, userId: user.id, createdAt: now });
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+  db.sessions.push({ token, userId: user.id, createdAt: now, expiresAt });
   writeDb(db);
 
   res.status(201).json({ token, user: sanitizeUser(user) });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', authLimiter, (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   if (!email || !password) {
@@ -153,8 +215,11 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
 
+  pruneExpiredSessions(db);
   const token = genToken();
-  db.sessions.push({ token, userId: user.id, createdAt: new Date().toISOString() });
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+  db.sessions.push({ token, userId: user.id, createdAt: now, expiresAt });
   writeDb(db);
 
   res.json({ token, user: sanitizeUser(user) });
@@ -648,7 +713,7 @@ app.get('/api/widget/:botId/config', (req, res) => {
 });
 
 // ─── Public Pre-Chat Lead Gate (Name + Email Validation) ──────────────────────
-app.post('/api/widget/:botId/lead', (req, res) => {
+app.post('/api/widget/:botId/lead', chatLimiter, (req, res) => {
   const db = readDb();
   const bot = db.bots.find((b) => b.id === req.params.botId);
   if (!bot) return res.status(404).json({ error: 'Bot not found' });
@@ -698,7 +763,7 @@ app.post('/api/widget/:botId/lead', (req, res) => {
 });
 
 // ─── Public AI Chat Endpoint (Domain Locked) ──────────────────────────────────
-app.post('/api/chat/:botId', async (req, res) => {
+app.post('/api/chat/:botId', chatLimiter, async (req, res) => {
   const db = readDb();
   const bot = db.bots.find((b) => b.id === req.params.botId);
   if (!bot) return res.status(404).json({ error: 'Bot not found' });
@@ -964,6 +1029,14 @@ app.get('/dashboard', (req, res) => {
 
 app.get('/demo', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'demo.html'));
+});
+
+app.get('/privacy', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'privacy.html'));
+});
+
+app.get('/terms', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'terms.html'));
 });
 
 initStore().then(() => {

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — LeadBot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'DM Sans', -apple-system, sans-serif; }
+    body { background: #f6f6f3; color: #111318; line-height: 1.7; padding: 0 20px 60px; }
+    nav { max-width: 780px; margin: 0 auto; padding: 24px 0; display: flex; justify-content: space-between; align-items: center; }
+    nav a { color: #111318; text-decoration: none; font-weight: 700; font-size: 16px; }
+    nav .back { color: #0f766e; font-size: 14px; font-weight: 600; }
+    main { max-width: 780px; margin: 0 auto; background: #fff; border: 1px solid #e4e4df; border-radius: 16px; padding: 36px; }
+    h1 { font-size: 30px; letter-spacing: -0.02em; margin-bottom: 8px; }
+    .updated { font-size: 13px; color: #6b7280; margin-bottom: 24px; }
+    h2 { font-size: 18px; margin: 24px 0 8px; }
+    p, li { font-size: 14.5px; color: #434956; margin-bottom: 10px; }
+    ul { padding-left: 20px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="/">LeadBot</a>
+    <a class="back" href="/">← Back to Home</a>
+  </nav>
+  <main>
+    <h1>Privacy Policy</h1>
+    <div class="updated">Last updated: December 2026</div>
+    <p>LeadBot provides embeddable AI support and lead-capture chat widgets for businesses. This Privacy Policy explains how data is collected, stored, and protected.</p>
+
+    <h2>1. Information We Collect</h2>
+    <ul>
+      <li><strong>Business Account Info:</strong> Name, email address, and securely hashed password (never stored in plain text).</li>
+      <li><strong>Knowledge Base Content:</strong> Website URLs, FAQs, policies, and files you upload to train your bot.</li>
+      <li><strong>Visitor Chat & Lead Data:</strong> Messages sent to your widget and any name, phone number, or email voluntarily shared by a visitor.</li>
+    </ul>
+
+    <h2>2. Data Isolation & Security</h2>
+    <p>Each business account is strictly isolated by owner ID. One client cannot access another client's bots, leads, transcripts, or API keys. Passwords are hashed using salted <code>scrypt</code>, sessions expire after 30 days, and embedded widgets support domain locking.</p>
+
+    <h2>3. Third-Party AI Providers</h2>
+    <p>If you connect a Gemini API key in Settings, visitor questions and relevant knowledge base snippets are sent to Google's Gemini API solely to generate answers. LeadBot does not sell visitor or client data to third parties.</p>
+
+    <h2>4. Data Deletion & Export</h2>
+    <p>You may export your captured leads as CSV or delete individual bots, knowledge entries, and leads at any time from your dashboard.</p>
+
+    <h2>5. Contact</h2>
+    <p>For privacy questions or deletion requests, please reach out to your LeadBot workspace administrator.</p>
+  </main>
+</body>
+</html>
