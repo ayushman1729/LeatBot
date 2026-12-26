@@ -584,6 +584,31 @@
     </div>
   </div>
 
+  <!-- Turn into FAQ Modal -->
+  <div class="modal-bg" id="faq-modal">
+    <div class="modal">
+      <div class="panel-head">
+        <h2>Save as permanent FAQ</h2>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('faq-modal')">Close</button>
+      </div>
+      <form id="faq-modal-form">
+        <input type="hidden" id="fm-query-id" />
+        <div class="field">
+          <label>Visitor Question</label>
+          <input id="fm-question" readonly style="background:var(--surface-2);" />
+        </div>
+        <div class="field">
+          <label>Exact Answer your bot should give</label>
+          <textarea id="fm-answer" placeholder="Write the clear, complete answer..." required style="min-height:110px;"></textarea>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button class="btn btn-outline" type="button" onclick="closeModal('faq-modal')">Cancel</button>
+          <button class="btn btn-accent" type="submit">Save to Knowledge Base</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="toast"></div>
 
   <script>
@@ -844,32 +869,51 @@
       `).join('') || '<tr><td colspan="4" style="color:var(--muted);">No visitor messages yet.</td></tr>';
     }
 
+    let queriesCache = [];
+
     async function loadQueries() {
       const queries = await apiFetch('/api/queries').then((r) => r.json());
-      document.getElementById('queries-tbody').innerHTML = queries.map((q) => `
+      queriesCache = Array.isArray(queries) ? queries : [];
+      document.getElementById('queries-tbody').innerHTML = queriesCache.map((q) => `
         <tr>
           <td><strong>${esc(q.question)}</strong><div style="font-size:12px;color:var(--muted);max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Last reply: ${esc(q.lastReply || '')}</div></td>
           <td>${esc(q.botName)}</td>
           <td style="font-family:'JetBrains Mono',monospace;font-size:12px;">${q.count}×</td>
           <td><span class="badge ${q.promoted ? 'badge-qualified' : (q.needsAnswer ? 'badge-contacted' : 'badge-new')}">${q.promoted ? 'Saved FAQ' : (q.needsAnswer ? 'Needs FAQ' : 'Answered')}</span></td>
-          <td><button class="btn btn-outline btn-sm" onclick="promoteQuery('${q.id}', ${JSON.stringify(q.question)})">${q.promoted ? 'Update FAQ' : 'Turn into FAQ'}</button></td>
+          <td><button class="btn btn-outline btn-sm" type="button" onclick="promoteQuery('${q.id}')">${q.promoted ? 'Update FAQ' : 'Turn into FAQ'}</button></td>
         </tr>
       `).join('') || '<tr><td colspan="5" style="color:var(--muted);">No saved visitor queries yet.</td></tr>';
     }
 
-    window.promoteQuery = async function (queryId, question) {
-      const answer = window.prompt(`Write the exact answer your bot should give for:\n"${question}"`);
-      if (!answer || !answer.trim()) return;
+    window.promoteQuery = function (queryId) {
+      const q = queriesCache.find((item) => item.id === queryId);
+      if (!q) return toast('Query not found, try Refresh');
+      document.getElementById('fm-query-id').value = q.id;
+      document.getElementById('fm-question').value = q.question || '';
+      document.getElementById('fm-answer').value = q.promoted ? (q.lastReply || '') : '';
+      openModal('faq-modal');
+      setTimeout(() => document.getElementById('fm-answer').focus(), 100);
+    };
+
+    document.getElementById('faq-modal-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const queryId = document.getElementById('fm-query-id').value;
+      const answer = document.getElementById('fm-answer').value.trim();
+      if (!queryId || !answer) return;
       const res = await apiFetch(`/api/queries/${queryId}/promote`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ answer: answer.trim() })
+        body: JSON.stringify({ answer })
       });
       if (res.ok) {
+        closeModal('faq-modal');
         toast('Saved to Knowledge Base!');
         await loadQueries();
         await loadBots();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        toast(d.error || 'Could not save FAQ');
       }
-    };
+    });
 
     function resetSandbox() {
       const bot = getActiveBot();
