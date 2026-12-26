@@ -282,6 +282,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <a id="export-csv-link" href="/api/leads/export.csv" class="btn btn-outline btn-sm">Export CSV</a>
         <button class="btn btn-dark btn-sm" id="btn-new-bot">+ New bot</button>
+        <button class="btn btn-outline btn-sm" id="btn-logout-top">Log out</button>
       </div>
     </div>
 
@@ -634,12 +635,14 @@
     }
 
     document.getElementById('export-csv-link').href = `/api/leads/export.csv?token=${encodeURIComponent(authToken)}`;
-    document.getElementById('btn-logout').addEventListener('click', async () => {
+    async function performLogout() {
       try { await apiFetch('/api/auth/logout', { method: 'POST' }); } catch {}
       localStorage.removeItem('leadbot_token');
       localStorage.removeItem('leadbot_user');
       window.location.replace('/login');
-    });
+    }
+    document.getElementById('btn-logout').addEventListener('click', performLogout);
+    document.getElementById('btn-logout-top').addEventListener('click', performLogout);
 
     function toast(msg) {
       const el = document.getElementById('toast');

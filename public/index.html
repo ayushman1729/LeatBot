@@ -235,7 +235,8 @@
         <a href="#pricing">Pricing</a>
         <a href="/demo">Live preview</a>
       </div>
-      <div style="display:flex;gap:10px;align-items:center;">
+      <div id="nav-auth" style="display:flex;gap:10px;align-items:center;">
+        <a href="/login" class="btn btn-outline">Log in</a>
         <a href="/dashboard" class="btn btn-dark">Open Dashboard</a>
       </div>
     </div>
@@ -465,6 +466,24 @@
     }
     curInr.addEventListener('click', () => setCurrency('inr'));
     curUsd.addEventListener('click', () => setCurrency('usd'));
+
+    // Smart top-right auth buttons on landing page
+    (function () {
+      const token = localStorage.getItem('leadbot_token');
+      const wrap = document.getElementById('nav-auth');
+      if (token && wrap) {
+        wrap.innerHTML = `
+          <a href="/dashboard" class="btn btn-dark">Open Dashboard</a>
+          <button type="button" class="btn btn-outline" id="home-logout">Log out</button>
+        `;
+        document.getElementById('home-logout').addEventListener('click', async () => {
+          try { await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }); } catch {}
+          localStorage.removeItem('leadbot_token');
+          localStorage.removeItem('leadbot_user');
+          window.location.reload();
+        });
+      }
+    })();
   </script>
   <script src="/widget.js?botId=bot_demo_aura"></script>
 </body>
