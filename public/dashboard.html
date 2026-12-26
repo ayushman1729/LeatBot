@@ -547,23 +547,15 @@
             <input id="set-gemini" type="password" placeholder="AIza... (optional)" />
           </div>
           <div style="margin:20px 0 14px;padding-top:16px;border-top:1px solid var(--border);">
-            <h3 style="font-size:14.5px;margin-bottom:4px;">Instant Lead Alerts (Email / Telegram / Webhook)</h3>
-            <p class="hint" style="margin-bottom:12px;">Get notified immediately when a visitor leaves their phone or email.</p>
-            <div class="grid-2">
-              <div class="field"><label>Alert Email address <span id="email-verify-status" style="color:var(--accent);font-weight:600;"></span></label><input id="set-alert-email" type="email" placeholder="you@company.com" /></div>
-              <div class="field"><label>Resend API Key <span id="resend-status" style="color:var(--accent);font-weight:500;"></span></label><input id="set-resend-key" type="password" placeholder="re_... (free at resend.com)" /></div>
-            </div>
+            <h3 style="font-size:14.5px;margin-bottom:4px;">Instant Email Lead Alerts</h3>
+            <p class="hint" style="margin-bottom:12px;">Verify your email with a 6-digit OTP to receive instant alerts whenever a visitor leaves their phone or email.</p>
+            <div class="field"><label>Alert Email address <span id="email-verify-status" style="color:var(--accent);font-weight:600;"></span></label><input id="set-alert-email" type="email" placeholder="you@company.com" /></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
               <button class="btn btn-outline btn-sm" type="button" id="btn-send-otp">Send OTP</button>
               <input id="set-email-otp" placeholder="6-digit OTP" maxlength="6" style="width:130px;background:var(--bg);border:1px solid var(--border-strong);color:var(--ink);padding:6px 10px;border-radius:8px;font-size:13px;" />
               <button class="btn btn-accent btn-sm" type="button" id="btn-verify-otp">Verify Email</button>
               <span id="otp-result" style="font-size:12.5px;"></span>
             </div>
-            <div class="grid-2">
-              <div class="field"><label>Telegram Bot Token (optional)</label><input id="set-tg-token" type="password" placeholder="123456:ABC-DEF..." /></div>
-              <div class="field"><label>Telegram Chat ID <span id="tg-status" style="color:var(--accent);font-weight:500;"></span></label><input id="set-tg-chat" placeholder="e.g. 987654321" /></div>
-            </div>
-            <div class="field"><label>Alert Webhook URL (Discord / Slack / Zapier / Make — optional)</label><input id="set-webhook" type="url" placeholder="https://hooks.example.com/..." /></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-dark" type="submit">Save settings</button>
@@ -965,10 +957,6 @@
       document.getElementById('gemini-status').textContent = s.hasGeminiKey ? `(Connected: ${s.geminiKeyPreview || 'env'}${s.isOwnKey ? ' · Private' : ' · Server'})` : '(Using local matcher)';
       document.getElementById('set-alert-email').value = s.alertEmail || '';
       document.getElementById('email-verify-status').textContent = s.alertEmailVerified ? '(Verified ✓)' : '(Not verified)';
-      document.getElementById('resend-status').textContent = s.hasResendKey ? '(Connected ✓)' : '';
-      document.getElementById('set-webhook').value = s.alertWebhookUrl || '';
-      document.getElementById('set-tg-chat').value = s.telegramChatId || '';
-      document.getElementById('tg-status').textContent = s.hasTelegram ? '(Connected ✓)' : '';
     }
 
     // Keep color picker and manual hex code input in sync
@@ -1168,16 +1156,10 @@
         agencyName: document.getElementById('set-agency').value,
         currency: document.getElementById('set-currency').value,
         geminiApiKey: document.getElementById('set-gemini').value,
-        alertEmail: document.getElementById('set-alert-email').value,
-        resendApiKey: document.getElementById('set-resend-key').value,
-        alertWebhookUrl: document.getElementById('set-webhook').value,
-        telegramBotToken: document.getElementById('set-tg-token').value,
-        telegramChatId: document.getElementById('set-tg-chat').value
+        alertEmail: document.getElementById('set-alert-email').value
       };
       await apiFetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       document.getElementById('set-gemini').value = '';
-      document.getElementById('set-resend-key').value = '';
-      document.getElementById('set-tg-token').value = '';
       toast('Settings saved');
       loadSettings();
     });
@@ -1189,8 +1171,7 @@
       const res = await apiFetch('/api/settings/send-email-otp', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: document.getElementById('set-alert-email').value.trim(),
-          resendApiKey: document.getElementById('set-resend-key').value.trim()
+          email: document.getElementById('set-alert-email').value.trim()
         })
       });
       const data = await res.json();

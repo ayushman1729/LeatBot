@@ -169,10 +169,52 @@ app.get('/api/health', (req, res) => {
 });
 
 // ─── Auth Routes ──────────────────────────────────────────────────────────────
+const signupOtps = new Map(); // email -> { otp, expiresAt }
+
+app.post('/api/auth/send-signup-otp', authLimiter, async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid email address.' });
+  }
+  const db = readDb();
+  if ((db.users || []).some((u) => u.email === email)) {
+    return res.status(409).json({ ok: false, error: 'An account with this email already exists. Please log in.' });
+  }
+  const resendKey = (process.env.RESEND_API_KEY || '').trim();
+  if (!resendKey) {
+    return res.status(400).json({ ok: false, error: 'RESEND_API_KEY is not set in Render Environment yet.' });
+  }
+
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  signupOtps.set(email, { otp, expiresAt: Date.now() + 15 * 60 * 1000 });
+
+  try {
+    const fromEmail = (process.env.RESEND_FROM || 'LeatBot <onboarding@resend.dev>').trim();
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [email],
+        subject: `LeatBot Signup Code: ${otp}`,
+        text: `Your LeatBot account verification OTP is ${otp}. It expires in 15 minutes.`
+      })
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      return res.status(400).json({ ok: false, error: err?.message || `Email API returned HTTP ${r.status}` });
+    }
+    res.json({ ok: true, message: `6-digit OTP sent to ${email}!` });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || 'Could not send OTP email.' });
+  }
+});
+
 app.post('/api/auth/register', authLimiter, (req, res) => {
   const name = String(req.body?.name || '').trim();
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
+  const otp = String(req.body?.otp || '').trim();
 
   if (!name || name.length < 2) {
     return res.status(400).json({ error: 'Please enter your name.' });
@@ -182,6 +224,19 @@ app.post('/api/auth/register', authLimiter, (req, res) => {
   }
   if (password.length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+
+  // Enforce 6-digit email OTP verification whenever RESEND_API_KEY is configured
+  const requireOtp = Boolean((process.env.RESEND_API_KEY || '').trim());
+  if (requireOtp) {
+    const rec = signupOtps.get(email);
+    if (!rec) return res.status(400).json({ error: 'Please click "Send OTP" and verify your email first.' });
+    if (Date.now() > rec.expiresAt) {
+      signupOtps.delete(email);
+      return res.status(400).json({ error: 'OTP expired. Please request a new one.' });
+    }
+    if (otp !== rec.otp) return res.status(400).json({ error: 'Invalid 6-digit OTP code.' });
+    signupOtps.delete(email);
   }
 
   const db = readDb();
@@ -236,6 +291,76 @@ app.post('/api/auth/logout', requireAuth, (req, res) => {
   db.sessions = (db.sessions || []).filter((s) => s.token !== req.sessionToken);
   writeDb(db);
   res.json({ ok: true });
+});
+
+// ─── Forgot / Reset Password (6-Digit Email OTP via Resend) ──────────────────
+app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid email address.' });
+  }
+  const resendKey = (process.env.RESEND_API_KEY || '').trim();
+  if (!resendKey) {
+    return res.status(400).json({ ok: false, error: 'Email reset requires RESEND_API_KEY to be set in Render Environment Variables.' });
+  }
+  const db = readDb();
+  const user = (db.users || []).find((u) => u.email === email);
+  if (!user) {
+    return res.status(404).json({ ok: false, error: 'No account found with this email address.' });
+  }
+
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  user.resetOtp = otp;
+  user.resetOtpExpiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  writeDb(db);
+
+  try {
+    const fromEmail = (process.env.RESEND_FROM || 'LeatBot <onboarding@resend.dev>').trim();
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [email],
+        subject: `LeatBot Password Reset Code: ${otp}`,
+        text: `Your LeatBot password reset OTP is ${otp}. It expires in 15 minutes.`
+      })
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      return res.status(400).json({ ok: false, error: err?.message || `Email API returned HTTP ${r.status}` });
+    }
+    res.json({ ok: true, message: `6-digit reset OTP sent to ${email}!` });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || 'Could not send reset email.' });
+  }
+});
+
+app.post('/api/auth/reset-password', authLimiter, (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const otp = String(req.body?.otp || '').trim();
+  const newPassword = String(req.body?.newPassword || '');
+
+  if (!email || !otp || newPassword.length < 6) {
+    return res.status(400).json({ ok: false, error: 'Email, 6-digit OTP, and a new password (min 6 chars) are required.' });
+  }
+  const db = readDb();
+  const user = (db.users || []).find((u) => u.email === email);
+  if (!user || !user.resetOtp) {
+    return res.status(400).json({ ok: false, error: 'Please request a reset OTP first.' });
+  }
+  if (Date.now() > new Date(user.resetOtpExpiresAt || 0).getTime()) {
+    return res.status(400).json({ ok: false, error: 'Reset OTP expired. Please request a new one.' });
+  }
+  if (otp !== user.resetOtp) {
+    return res.status(400).json({ ok: false, error: 'Invalid OTP code.' });
+  }
+
+  user.passwordHash = hashPassword(newPassword);
+  delete user.resetOtp;
+  delete user.resetOtpExpiresAt;
+  writeDb(db);
+  res.json({ ok: true, message: 'Password updated! You can now log in.' });
 });
 
 app.get('/api/auth/me', requireAuth, (req, res) => {

@@ -37,13 +37,29 @@
       padding: 10px 12px; border-radius: 9px; font-size: 14px; outline: none;
     }
     .field input:focus { border-color: var(--accent); background: #fff; }
+    .pass-wrap { position: relative; }
+    .pass-wrap input { padding-right: 42px; }
+    .eye-btn {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      border: none; background: transparent; color: var(--muted); cursor: pointer;
+      width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px;
+    }
+    .eye-btn:hover { color: var(--ink); background: #eaeae5; }
+    .row-between { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+    .text-link { background: none; border: none; color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; padding: 0; }
+    .text-link:hover { text-decoration: underline; }
     .btn {
       width: 100%; background: var(--ink); color: #fff; border: none; padding: 11px 16px;
       border-radius: 9px; font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 4px;
     }
     .btn:hover { background: #262b36; }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .err {
       background: #fef2f2; border: 1px solid #fecaca; color: var(--danger);
+      font-size: 13px; padding: 9px 12px; border-radius: 8px; margin-bottom: 12px; display: none;
+    }
+    .ok {
+      background: #f0fdf9; border: 1px solid #99e2d6; color: var(--accent);
       font-size: 13px; padding: 9px 12px; border-radius: 8px; margin-bottom: 12px; display: none;
     }
     .note { margin-top: 16px; font-size: 12px; color: var(--muted); text-align: center; line-height: 1.5; }
@@ -58,13 +74,15 @@
     <h1 id="heading">Sign in to your workspace</h1>
     <p class="sub" id="sub">Only you can view your bots, leads, and visitor messages.</p>
 
-    <div class="tabs">
+    <div class="tabs" id="auth-tabs">
       <button type="button" class="active" id="tab-login">Log in</button>
       <button type="button" id="tab-signup">Create account</button>
     </div>
 
     <div class="err" id="err-box"></div>
+    <div class="ok" id="ok-box"></div>
 
+    <!-- Login / Signup Form -->
     <form id="auth-form">
       <div class="field" id="name-wrap" style="display:none;">
         <label>Your name</label>
@@ -72,13 +90,61 @@
       </div>
       <div class="field">
         <label>Email address</label>
-        <input id="f-email" type="email" placeholder="you@company.com" required autocomplete="email" />
+        <div style="display:flex;gap:8px;">
+          <input id="f-email" type="email" placeholder="you@company.com" required autocomplete="email" style="flex:1;" />
+          <button type="button" id="btn-signup-otp" style="display:none;background:var(--accent);color:#fff;border:none;border-radius:9px;padding:0 13px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;">Send OTP</button>
+        </div>
+      </div>
+      <div class="field" id="otp-wrap" style="display:none;">
+        <label>6-digit Email OTP</label>
+        <input id="f-otp" type="text" maxlength="6" placeholder="Enter 6-digit code sent to your email" />
       </div>
       <div class="field">
-        <label>Password</label>
-        <input id="f-pass" type="password" placeholder="At least 6 characters" required autocomplete="current-password" />
+        <div class="row-between">
+          <label style="margin:0;">Password</label>
+          <button type="button" class="text-link" id="btn-show-forgot">Forgot password?</button>
+        </div>
+        <div class="pass-wrap">
+          <input id="f-pass" type="password" placeholder="At least 6 characters" required autocomplete="current-password" />
+          <button type="button" class="eye-btn" id="toggle-pass" aria-label="Show password">
+            <svg id="eye-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
       </div>
       <button class="btn" type="submit" id="submit-btn">Log in</button>
+    </form>
+
+    <!-- Forgot Password OTP Form -->
+    <form id="forgot-form" style="display:none;">
+      <div class="field">
+        <label>Account email address</label>
+        <input id="fp-email" type="email" placeholder="you@company.com" required />
+      </div>
+      <button class="btn" type="button" id="fp-send-otp" style="background:var(--accent);margin-bottom:14px;">Send 6-digit OTP</button>
+
+      <div id="fp-step2" style="display:none;">
+        <div class="field">
+          <label>6-digit OTP code</label>
+          <input id="fp-otp" type="text" maxlength="6" placeholder="123456" />
+        </div>
+        <div class="field">
+          <label>New password</label>
+          <div class="pass-wrap">
+            <input id="fp-newpass" type="password" placeholder="At least 6 characters" />
+            <button type="button" class="eye-btn" id="toggle-fp-pass" aria-label="Show password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <button class="btn" type="submit" id="fp-reset-btn">Reset password</button>
+      </div>
+      <div style="text-align:center;margin-top:12px;">
+        <button type="button" class="text-link" id="btn-back-login">← Back to Log in</button>
+      </div>
     </form>
 
     <div class="note">
@@ -91,44 +157,153 @@
     let mode = 'login';
     const tabLogin = document.getElementById('tab-login');
     const tabSignup = document.getElementById('tab-signup');
+    const tabsWrap = document.getElementById('auth-tabs');
+    const authForm = document.getElementById('auth-form');
+    const forgotForm = document.getElementById('forgot-form');
     const nameWrap = document.getElementById('name-wrap');
     const submitBtn = document.getElementById('submit-btn');
     const heading = document.getElementById('heading');
+    const forgotLink = document.getElementById('btn-show-forgot');
     const errBox = document.getElementById('err-box');
+    const okBox = document.getElementById('ok-box');
+
+    function showErr(msg) { okBox.style.display = 'none'; errBox.textContent = msg; errBox.style.display = 'block'; }
+    function showOk(msg) { errBox.style.display = 'none'; okBox.textContent = msg; okBox.style.display = 'block'; }
+    function clearMsg() { errBox.style.display = 'none'; okBox.style.display = 'none'; }
 
     function setMode(next) {
       mode = next;
-      errBox.style.display = 'none';
+      clearMsg();
+      tabsWrap.style.display = 'grid';
+      authForm.style.display = 'block';
+      forgotForm.style.display = 'none';
       tabLogin.classList.toggle('active', mode === 'login');
       tabSignup.classList.toggle('active', mode === 'signup');
       nameWrap.style.display = mode === 'signup' ? 'block' : 'none';
+      document.getElementById('btn-signup-otp').style.display = mode === 'signup' ? 'block' : 'none';
+      document.getElementById('otp-wrap').style.display = mode === 'signup' ? 'block' : 'none';
+      forgotLink.style.display = mode === 'login' ? 'inline' : 'none';
       heading.textContent = mode === 'signup' ? 'Create your private workspace' : 'Sign in to your workspace';
       submitBtn.textContent = mode === 'signup' ? 'Create account' : 'Log in';
       document.getElementById('f-pass').setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
       document.getElementById('f-email').value = '';
       document.getElementById('f-pass').value = '';
       document.getElementById('f-name').value = '';
+      document.getElementById('f-otp').value = '';
     }
     tabLogin.addEventListener('click', () => setMode('login'));
     tabSignup.addEventListener('click', () => setMode('signup'));
 
-    // Already logged in? Go to dashboard
+    // Send 6-digit signup email OTP
+    document.getElementById('btn-signup-otp').addEventListener('click', async () => {
+      clearMsg();
+      const email = document.getElementById('f-email').value.trim();
+      if (!email) return showErr('Enter your email address first.');
+      const btn = document.getElementById('btn-signup-otp');
+      btn.disabled = true;
+      btn.textContent = 'Sending...';
+      try {
+        const res = await fetch('/api/auth/send-signup-otp', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        });
+        const data = await res.json();
+        if (!res.ok) showErr(data.error || 'Could not send OTP.');
+        else showOk(data.message);
+      } catch {
+        showErr('Network error. Please try again.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send OTP';
+      }
+    });
+
+    // Password show/hide toggles
+    function wireEye(btnId, inputId) {
+      document.getElementById(btnId).addEventListener('click', () => {
+        const inp = document.getElementById(inputId);
+        inp.type = inp.type === 'password' ? 'text' : 'password';
+      });
+    }
+    wireEye('toggle-pass', 'f-pass');
+    wireEye('toggle-fp-pass', 'fp-newpass');
+
+    // Switch to Forgot Password view
+    forgotLink.addEventListener('click', () => {
+      clearMsg();
+      tabsWrap.style.display = 'none';
+      authForm.style.display = 'none';
+      forgotForm.style.display = 'block';
+      document.getElementById('fp-step2').style.display = 'none';
+      heading.textContent = 'Reset your password';
+    });
+    document.getElementById('btn-back-login').addEventListener('click', () => setMode('login'));
+
+    // Send 6-digit reset OTP
+    document.getElementById('fp-send-otp').addEventListener('click', async () => {
+      clearMsg();
+      const email = document.getElementById('fp-email').value.trim();
+      if (!email) return showErr('Enter your account email address first.');
+      const btn = document.getElementById('fp-send-otp');
+      btn.disabled = true;
+      btn.textContent = 'Sending...';
+      try {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        });
+        const data = await res.json();
+        if (!res.ok) showErr(data.error || 'Could not send OTP.');
+        else {
+          showOk(data.message);
+          document.getElementById('fp-step2').style.display = 'block';
+        }
+      } catch {
+        showErr('Network error. Please try again.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send 6-digit OTP';
+      }
+    });
+
+    // Submit reset OTP + new password
+    forgotForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearMsg();
+      const email = document.getElementById('fp-email').value.trim();
+      const otp = document.getElementById('fp-otp').value.trim();
+      const newPassword = document.getElementById('fp-newpass').value;
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, otp, newPassword })
+      });
+      const data = await res.json();
+      if (!res.ok) showErr(data.error || 'Reset failed.');
+      else {
+        setMode('login');
+        showOk(data.message);
+      }
+    });
+
     if (localStorage.getItem('leadbot_token')) {
       fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + localStorage.getItem('leadbot_token') } })
         .then((r) => { if (r.ok) window.location.replace('/dashboard'); })
         .catch(() => {});
     }
 
-    document.getElementById('auth-form').addEventListener('submit', async (e) => {
+    authForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      errBox.style.display = 'none';
+      clearMsg();
       submitBtn.disabled = true;
       const endpoint = mode === 'signup' ? '/api/auth/register' : '/api/auth/login';
       const body = {
         email: document.getElementById('f-email').value.trim(),
         password: document.getElementById('f-pass').value
       };
-      if (mode === 'signup') body.name = document.getElementById('f-name').value.trim();
+      if (mode === 'signup') {
+        body.name = document.getElementById('f-name').value.trim();
+        body.otp = document.getElementById('f-otp').value.trim();
+      }
 
       try {
         const res = await fetch(endpoint, {
@@ -136,17 +311,14 @@
           body: JSON.stringify(body)
         });
         const data = await res.json();
-        if (!res.ok) {
-          errBox.textContent = data.error || 'Authentication failed';
-          errBox.style.display = 'block';
-        } else {
+        if (!res.ok) showErr(data.error || 'Authentication failed');
+        else {
           localStorage.setItem('leadbot_token', data.token);
           localStorage.setItem('leadbot_user', JSON.stringify(data.user));
           window.location.replace('/dashboard');
         }
       } catch {
-        errBox.textContent = 'Network error. Please try again.';
-        errBox.style.display = 'block';
+        showErr('Network error. Please try again.');
       } finally {
         submitBtn.disabled = false;
       }
