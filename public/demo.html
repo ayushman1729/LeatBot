@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Widget Preview — LeadBot AI</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #f8fafc; color: #0f172a; min-height: 100vh; }
+    .banner {
+      background: #0f172a; color: #e2e8f0; padding: 11px 24px; font-size: 13px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .banner a { color: #a5b4fc; text-decoration: none; font-weight: 600; }
+    .hero {
+      max-width: 980px; margin: 0 auto; padding: 64px 24px;
+      display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 36px; align-items: center;
+    }
+    @media (max-width: 780px) { .hero { grid-template-columns: 1fr; padding: 40px 20px; } }
+    .badge {
+      display: inline-block; background: #e0e7ff; color: #3730a3; font-weight: 700;
+      font-size: 12px; padding: 5px 12px; border-radius: 999px; margin-bottom: 16px;
+    }
+    h1 { font-size: 40px; line-height: 1.15; letter-spacing: -0.02em; margin-bottom: 16px; }
+    p { font-size: 16px; color: #475569; line-height: 1.65; margin-bottom: 22px; }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 980px; margin: 0 auto 60px; padding: 0 24px; }
+    @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
+    .card {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 22px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+    .card h3 { font-size: 16px; margin-bottom: 8px; }
+    .card p { font-size: 14px; margin-bottom: 0; }
+    .tip {
+      background: #fff; border: 1px dashed #6366f1; border-radius: 16px; padding: 22px;
+      font-size: 14px; line-height: 1.6; color: #334155;
+    }
+    .tip strong { color: #3730a3; }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <span><strong>Live Customer Site Simulation</strong> — Notice the floating AI chatbot in the bottom-right corner.</span>
+    <a href="/dashboard">← Back to LeadBot Dashboard</a>
+  </div>
+
+  <section class="hero">
+    <div>
+      <span class="badge">Sample Client Website</span>
+      <h1 id="site-title">Welcome to Nova Dental Studio</h1>
+      <p>This page shows exactly how your embedded <strong>1-line LeadBot AI widget</strong> looks and works on a real customer website. Try asking about timings, pricing, or share your phone number to watch it save automatically into your Leads CRM.</p>
+    </div>
+    <div class="tip">
+      <strong>Try these messages in the widget:</strong><br><br>
+      1. "What are your clinic timings?"<br>
+      2. "How much does teeth whitening cost?"<br>
+      3. "My name is Rahul and my phone is 9876543210, please call me."<br><br>
+      Then check your <a href="/dashboard" style="color:#4f46e5;font-weight:700;">Leads tab</a> to see Rahul captured automatically!
+    </div>
+  </section>
+
+  <section class="cards">
+    <div class="card"><h3>Laser Teeth Whitening</h3><p>Full 45-minute bright smile session at ₹4,999 with gentle enamel-safe gel.</p></div>
+    <div class="card"><h3>Invisible Aligners</h3><p>Clear custom aligners starting at ₹48,000 with easy 0% EMI plans.</p></div>
+    <div class="card"><h3>Same-Day Priority Care</h3><p>Open Monday–Sunday with instant WhatsApp slot confirmation.</p></div>
+  </section>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const botId = params.get('botId') || 'bot_demo_aura';
+    fetch('/api/widget/' + encodeURIComponent(botId) + '/config')
+      .then(r => r.ok ? r.json() : null)
+      .then(cfg => {
+        if (cfg && cfg.companyName) {
+          document.getElementById('site-title').textContent = 'Welcome to ' + cfg.companyName;
+        }
+      }).catch(() => {});
+
+    const s = document.createElement('script');
+    s.src = '/widget.js?botId=' + encodeURIComponent(botId) + '&open=1';
+    document.body.appendChild(s);
+  </script>
+</body>
+</html>

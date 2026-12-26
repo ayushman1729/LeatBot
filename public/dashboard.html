@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Workspace — LeadBot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f6f6f3;
+      --sidebar: #ffffff;
+      --surface: #ffffff;
+      --surface-2: #f4f4f0;
+      --ink: #111318;
+      --ink-2: #434956;
+      --muted: #6b7280;
+      --border: #e4e4df;
+      --border-strong: #d1d1ca;
+      --accent: #0f766e;
+      --accent-soft: #e6f4f2;
+      --accent-hover: #0d625b;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { background: var(--bg); color: var(--ink); min-height: 100vh; display: flex; -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-decoration: none; }
+
+    /* Sidebar */
+    aside {
+      width: 244px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; padding: 18px 12px; position: sticky; top: 0; height: 100vh;
+    }
+    @media (max-width: 860px) {
+      body { flex-direction: column; }
+      aside { width: 100%; height: auto; position: static; flex-direction: row; align-items: center; overflow-x: auto; padding: 10px 12px; gap: 8px; border-right: none; border-bottom: 1px solid var(--border); }
+      .side-brand, .side-bottom { display: none !important; }
+      .side-nav { flex-direction: row !important; }
+    }
+    .side-brand {
+      display: flex; align-items: center; gap: 9px; padding: 4px 10px 18px;
+      font-weight: 700; font-size: 16px; letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: #fff;
+      display: grid; place-items: center;
+    }
+    .side-nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+    .nav-btn {
+      display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 8px;
+      border: none; background: transparent; color: var(--ink-2); font-size: 13.5px; font-weight: 500;
+      cursor: pointer; text-align: left; white-space: nowrap; transition: all 0.14s ease;
+    }
+    .nav-btn svg { color: var(--muted); flex-shrink: 0; }
+    .nav-btn:hover { background: var(--surface-2); color: var(--ink); }
+    .nav-btn.active { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+    .nav-btn.active svg { color: var(--accent); }
+    .side-bottom { border-top: 1px solid var(--border); padding: 14px 4px 4px; display: flex; flex-direction: column; gap: 8px; }
+    .bot-picker {
+      width: 100%; background: var(--bg); border: 1px solid var(--border-strong); color: var(--ink);
+      padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; outline: none;
+    }
+
+    /* Main */
+    main { flex: 1; padding: 28px 34px; max-width: 1180px; width: 100%; margin: 0 auto; overflow-x: hidden; }
+    @media (max-width: 640px) { main { padding: 18px 14px; } }
+
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 24px; }
+    .topbar h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.025em; }
+    .topbar-sub { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      border: 1px solid transparent; cursor: pointer; transition: all 0.14s ease;
+    }
+    .btn-dark { background: var(--ink); color: #fff; }
+    .btn-dark:hover { background: #262b36; }
+    .btn-accent { background: var(--accent); color: #fff; }
+    .btn-accent:hover { background: var(--accent-hover); }
+    .btn-outline { background: var(--surface); border-color: var(--border-strong); color: var(--ink); }
+    .btn-outline:hover { background: var(--surface-2); }
+    .btn-danger { background: var(--danger-soft); border-color: #fecaca; color: var(--danger); }
+    .btn-danger:hover { background: #fee2e2; }
+    .btn-sm { padding: 6px 11px; font-size: 12.5px; }
+
+    /* Stats */
+    .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px; }
+    @media (max-width: 820px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px 20px; box-shadow: 0 1px 2px rgba(17,19,24,0.03);
+    }
+    .stat-top { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--muted); font-weight: 500; }
+    .stat-value { font-size: 28px; font-weight: 700; margin-top: 8px; letter-spacing: -0.025em; }
+    .stat-note { font-size: 11.5px; color: var(--accent); font-weight: 600; margin-top: 3px; }
+
+    /* Panels */
+    .panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 22px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(17,19,24,0.03);
+    }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .panel h2 { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .hint { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 5px; }
+    .field input, .field textarea, .field select {
+      width: 100%; background: var(--bg); border: 1px solid var(--border-strong); color: var(--ink);
+      padding: 9px 12px; border-radius: 8px; font-size: 13.5px; outline: none;
+    }
+    .field input:focus, .field textarea:focus, .field select:focus { border-color: var(--accent); background: #fff; }
+    .field textarea { min-height: 82px; resize: vertical; }
+
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th {
+      text-align: left; color: var(--muted); font-weight: 600; padding: 10px 12px;
+      border-bottom: 1px solid var(--border); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em;
+    }
+    td { padding: 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+
+    .avatar-cell { display: flex; align-items: center; gap: 10px; }
+    .lead-avatar {
+      width: 30px; height: 30px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+      display: grid; place-items: center; font-weight: 700; font-size: 11.5px; flex-shrink: 0;
+    }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600; text-transform: capitalize;
+    }
+    .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
+    .badge-new { background: #eef2ff; color: #3730a3; }
+    .badge-new::before { background: #4f46e5; }
+    .badge-contacted { background: #fef3c7; color: #92400e; }
+    .badge-contacted::before { background: #d97706; }
+    .badge-qualified { background: #e6f4f2; color: #0f766e; }
+    .badge-qualified::before { background: #0f766e; }
+    .badge-closed { background: #f1f5f9; color: #475569; }
+    .badge-closed::before { background: #64748b; }
+
+    /* KB List */
+    .kb-item {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px 16px; margin-bottom: 10px; display: flex; justify-content: space-between; gap: 14px;
+    }
+    .kb-title { font-weight: 600; font-size: 13.5px; margin-bottom: 4px; }
+    .kb-body { font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+    .kb-meta { font-size: 11.5px; color: var(--muted); margin-top: 6px; font-family: 'JetBrains Mono', monospace; }
+
+    /* Code box */
+    .code-box {
+      background: #14171f; border-radius: 10px; padding: 14px 16px;
+      font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #a7f3d0;
+      word-break: break-all; margin-bottom: 12px; line-height: 1.5;
+    }
+
+    /* Inline Test Chat */
+    .sandbox {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+      height: 410px; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .sandbox-msgs { flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; }
+    .s-msg { max-width: 82%; padding: 9px 13px; border-radius: 12px; font-size: 13.5px; line-height: 1.46; white-space: pre-wrap; }
+    .s-msg.bot { align-self: flex-start; background: #fff; border: 1px solid var(--border); color: var(--ink); border-bottom-left-radius: 4px; }
+    .s-msg.user { align-self: flex-end; background: var(--ink); color: #fff; border-bottom-right-radius: 4px; }
+    .sandbox-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--border); background: #fff; }
+    .sandbox-form input {
+      flex: 1; background: var(--bg); border: 1px solid var(--border-strong); color: var(--ink);
+      padding: 8px 12px; border-radius: 8px; outline: none; font-size: 13.5px;
+    }
+
+    /* Bots Grid */
+    .bot-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+      display: flex; flex-direction: column; gap: 9px;
+    }
+    .bot-card.selected { background: #fff; border-color: var(--ink); box-shadow: 0 2px 10px rgba(17,19,24,0.06); }
+
+    /* Activity Bars */
+    .chart-wrap { display: flex; align-items: flex-end; gap: 10px; height: 92px; padding-top: 8px; }
+    .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+    .bar { width: 100%; max-width: 34px; border-radius: 6px 6px 3px 3px; background: var(--accent-soft); position: relative; transition: height 0.3s ease; }
+    .bar-fill { position: absolute; bottom: 0; left: 0; right: 0; border-radius: 6px 6px 3px 3px; background: var(--accent); }
+    .bar-lbl { font-size: 11px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+
+    /* Toast */
+    #toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(16px);
+      background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 9px;
+      font-size: 13px; font-weight: 500; opacity: 0; pointer-events: none; transition: all 0.2s ease; z-index: 9999;
+      box-shadow: 0 10px 28px rgba(17,19,24,0.22);
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Modal */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(17,19,24,0.45); backdrop-filter: blur(3px);
+      display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      width: 100%; max-width: 540px; max-height: 85vh; overflow-y: auto; padding: 24px;
+      box-shadow: 0 24px 60px rgba(17,19,24,0.18);
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <a href="/" class="side-brand">
+      <span class="brand-mark">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </span>
+      LeadBot
+    </a>
+    <nav class="side-nav">
+      <button class="nav-btn active" data-tab="overview">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+        Overview
+      </button>
+      <button class="nav-btn" data-tab="bots">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a4 4 0 0 1 4 4v2H8V6a4 4 0 0 1 4-4z"/><rect x="4" y="8" width="16" height="12" rx="3"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>
+        AI Bots
+      </button>
+      <button class="nav-btn" data-tab="knowledge">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        Knowledge Base
+      </button>
+      <button class="nav-btn" data-tab="embed">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        Embed & Test
+      </button>
+      <button class="nav-btn" data-tab="leads">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Leads CRM
+      </button>
+      <button class="nav-btn" data-tab="settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Settings
+      </button>
+    </nav>
+    <div class="side-bottom">
+      <label style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:0.05em;">Active Bot</label>
+      <select class="bot-picker" id="global-bot-select"></select>
+      <a href="/demo" target="_blank" class="btn btn-outline btn-sm" id="preview-link">Live client preview ↗</a>
+    </div>
+  </aside>
+
+  <main>
+    <div class="topbar">
+      <div>
+        <h1 id="page-title">Overview</h1>
+        <div class="topbar-sub" id="page-sub">Track chats, captured leads, and active bots.</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="/api/leads/export.csv" class="btn btn-outline btn-sm">Export CSV</a>
+        <button class="btn btn-dark btn-sm" id="btn-new-bot">+ New bot</button>
+      </div>
+    </div>
+
+    <!-- OVERVIEW -->
+    <div class="tab-pane active" id="tab-overview">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-top">Active bots</div>
+          <div class="stat-value" id="st-bots">0</div>
+          <div class="stat-note">Ready to embed</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-top">Conversations</div>
+          <div class="stat-value" id="st-chats">0</div>
+          <div class="stat-note" id="st-msgs">0 messages total</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-top">Captured leads</div>
+          <div class="stat-value" id="st-leads">0</div>
+          <div class="stat-note" id="st-new">0 awaiting reply</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-top">Conversion rate</div>
+          <div class="stat-value" id="st-conv">0%</div>
+          <div class="stat-note">Chats to leads</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-head">
+            <div><h2>Recent leads</h2><p class="hint">Contacts saved automatically from chat.</p></div>
+            <button class="btn btn-outline btn-sm" onclick="switchTab('leads')">View all</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Visitor</th><th>Contact</th><th>Status</th></tr></thead>
+              <tbody id="overview-leads"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div><h2>Weekly activity</h2><p class="hint">Estimated chat volume and lead capture pulse.</p></div>
+          </div>
+          <div class="chart-wrap" id="activity-chart"></div>
+          <div style="margin-top:20px;border-top:1px solid var(--border);padding-top:16px;">
+            <div style="font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:8px;">Quick embed snippet</div>
+            <div class="code-box" id="overview-embed" style="font-size:11.5px;padding:11px 12px;"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-dark btn-sm" id="overview-copy-embed">Copy code</button>
+              <button class="btn btn-outline btn-sm" onclick="switchTab('embed')">Open sandbox</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTS -->
+    <div class="tab-pane" id="tab-bots">
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>Your AI bots</h2><p class="hint">Each bot has its own training data, color, and embed script.</p></div>
+        </div>
+        <div id="bots-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><div><h2>Bot configuration</h2><p class="hint">Updates reflect immediately on embedded client websites.</p></div></div>
+        <form id="edit-bot-form">
+          <div class="grid-2">
+            <div class="field"><label>Bot name</label><input id="eb-name" required /></div>
+            <div class="field"><label>Company name</label><input id="eb-company" required /></div>
+            <div class="field"><label>Website URL</label><input id="eb-url" placeholder="https://example.com" /></div>
+            <div class="field"><label>Accent color</label><input id="eb-color" type="color" style="height:39px;padding:4px;" /></div>
+          </div>
+          <div class="field"><label>Welcome message</label><textarea id="eb-welcome"></textarea></div>
+          <div class="field"><label>Lead capture prompt</label><input id="eb-capture" /></div>
+          <div class="field"><label>Starter questions (comma separated)</label><input id="eb-starters" placeholder="Pricing?, Timings?, Book a call" /></div>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <button class="btn btn-dark" type="submit">Save changes</button>
+            <button class="btn btn-danger" type="button" id="btn-delete-bot">Delete bot</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- KNOWLEDGE -->
+    <div class="tab-pane" id="tab-knowledge">
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Import from website URL</h2>
+          <p class="hint" style="margin-bottom:14px;">Crawl any public webpage to pull text into your bot's memory.</p>
+          <form id="crawl-form" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="crawl-url" type="url" placeholder="https://yourcompany.com" required style="flex:1;min-width:190px;background:var(--bg);border:1px solid var(--border-strong);color:var(--ink);padding:9px 12px;border-radius:8px;font-size:13.5px;" />
+            <button class="btn btn-accent" type="submit" id="crawl-btn">Crawl & train</button>
+          </form>
+          <div id="crawl-status" style="margin-top:10px;font-size:13px;color:var(--muted);"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Add FAQ or policy</h2>
+          <p class="hint" style="margin-bottom:14px;">Give exact answers for pricing, timings, refunds, or services.</p>
+          <form id="kb-form">
+            <div class="field"><label>Question / title</label><input id="kb-question" placeholder="e.g. What is your refund policy?" required /></div>
+            <div class="field"><label>Answer</label><textarea id="kb-answer" placeholder="Write the exact answer visitors should receive..." required></textarea></div>
+            <button class="btn btn-dark" type="submit">Save entry</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><div><h2>Knowledge entries (<span id="kb-count">0</span>)</h2><p class="hint">Content your bot searches before replying.</p></div></div>
+        <div id="kb-list"></div>
+      </div>
+    </div>
+
+    <!-- EMBED -->
+    <div class="tab-pane" id="tab-embed">
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Embed on any website</h2>
+          <p class="hint" style="margin-bottom:14px;">Paste this single line before <code>&lt;/body&gt;</code> on WordPress, Shopify, React, Webflow, or plain HTML.</p>
+          <div class="code-box" id="embed-snippet"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px;">
+            <button class="btn btn-dark" id="copy-embed-btn">Copy script</button>
+            <a id="embed-demo-link" href="/demo" target="_blank" class="btn btn-outline">Open full demo ↗</a>
+          </div>
+          <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:14px 16px;">
+            <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">Sample prompts to test</div>
+            <ul style="font-size:13px;color:var(--ink-2);padding-left:18px;line-height:1.8;">
+              <li>"What are your clinic timings?"</li>
+              <li>"How much does teeth whitening cost?"</li>
+              <li>"My name is Aman and my phone is 9812345678, call me."</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><div><h2>Test sandbox</h2><p class="hint">Try a conversation and watch leads appear in CRM.</p></div></div>
+          <div class="sandbox">
+            <div class="sandbox-msgs" id="sandbox-msgs"></div>
+            <form class="sandbox-form" id="sandbox-form">
+              <input id="sandbox-input" placeholder="Ask a question or leave a phone/email..." autocomplete="off" />
+              <button class="btn btn-accent btn-sm" type="submit">Send</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LEADS -->
+    <div class="tab-pane" id="tab-leads">
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>Leads CRM</h2><p class="hint">Follow up via WhatsApp, email, or review the chat transcript.</p></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="lead-search" placeholder="Search name, phone, email..." style="background:var(--bg);border:1px solid var(--border-strong);color:var(--ink);padding:7px 12px;border-radius:8px;font-size:13px;" />
+            <select id="lead-filter" style="background:var(--bg);border:1px solid var(--border-strong);color:var(--ink);padding:7px 10px;border-radius:8px;font-size:13px;">
+              <option value="">All status</option>
+              <option value="new">New</option>
+              <option value="contacted">Contacted</option>
+              <option value="qualified">Qualified</option>
+              <option value="closed">Closed</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Visitor</th><th>Phone</th><th>Email</th><th>Bot</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody id="leads-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div class="tab-pane" id="tab-settings">
+      <div class="panel" style="max-width:600px;">
+        <h2>Workspace & AI engine</h2>
+        <p class="hint" style="margin-bottom:18px;">Works free out of the box with local knowledge matching. Add a Gemini API key to enable full Gemini 2.5 Flash replies.</p>
+        <form id="settings-form">
+          <div class="field"><label>Agency / brand name</label><input id="set-agency" /></div>
+          <div class="field">
+            <label>Default currency</label>
+            <select id="set-currency"><option value="INR">INR (₹)</option><option value="USD">USD ($)</option></select>
+          </div>
+          <div class="field">
+            <label>Gemini API key <span id="gemini-status" style="color:var(--accent);font-weight:500;"></span></label>
+            <input id="set-gemini" type="password" placeholder="AIza... (optional)" />
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-dark" type="submit">Save settings</button>
+            <button class="btn btn-outline" type="button" id="btn-clear-gemini">Remove API key</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <!-- Create Bot Modal -->
+  <div class="modal-bg" id="new-bot-modal">
+    <div class="modal">
+      <h2 style="margin-bottom:16px;">Create new AI bot</h2>
+      <form id="create-bot-form">
+        <div class="field"><label>Bot / client name</label><input id="nb-name" placeholder="e.g. Apex Fitness Studio" required /></div>
+        <div class="field"><label>Website URL (optional)</label><input id="nb-url" placeholder="https://apexfitness.com" /></div>
+        <div class="field"><label>Brand accent color</label><input id="nb-color" type="color" value="#0f766e" style="height:39px;padding:4px;" /></div>
+        <div class="field"><label>Welcome message</label><textarea id="nb-welcome" placeholder="Hi! Ask about plans, timings, or book a trial session."></textarea></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button class="btn btn-outline" type="button" onclick="closeModal('new-bot-modal')">Cancel</button>
+          <button class="btn btn-dark" type="submit">Create bot</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Transcript Modal -->
+  <div class="modal-bg" id="transcript-modal">
+    <div class="modal">
+      <div class="panel-head">
+        <h2>Chat transcript</h2>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('transcript-modal')">Close</button>
+      </div>
+      <div id="transcript-body" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    let bots = [];
+    let activeBotId = '';
+    let sandboxVisitorId = 'sandbox_' + Date.now().toString(36);
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2400);
+    }
+    function openModal(id) { document.getElementById(id).classList.add('open'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+    function esc(s = '') { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+    function initials(name = 'V') { return (name.trim().split(/\s+/).map(w => w[0]).slice(0,2).join('') || 'V').toUpperCase(); }
+    function waLink(phone = '', name = '') {
+      const digits = phone.replace(/\D/g, '');
+      if (digits.length < 10) return '';
+      const num = digits.length === 10 ? '91' + digits : digits;
+      return `https://wa.me/${num}?text=${encodeURIComponent(`Hi ${name || 'there'}, thanks for reaching out on our website chat! How can we help?`)}`;
+    }
+
+    const tabMeta = {
+      overview: ['Overview', 'Track chats, captured leads, and active bots.'],
+      bots: ['AI Bots', 'Create, customize, and manage client chatbots.'],
+      knowledge: ['Knowledge Base', 'Import website URLs or write exact Q&A entries.'],
+      embed: ['Embed & Test', 'Copy your 1-line script and test live lead capture.'],
+      leads: ['Leads CRM', 'Follow up with visitors captured automatically from chat.'],
+      settings: ['Settings', 'Brand defaults and optional Gemini API key.']
+    };
+
+    function switchTab(tab) {
+      document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab}`));
+      const [title, sub] = tabMeta[tab] || ['Workspace', ''];
+      document.getElementById('page-title').textContent = title;
+      document.getElementById('page-sub').textContent = sub;
+      if (tab === 'leads') loadLeads();
+      if (tab === 'embed') resetSandbox();
+    }
+    document.querySelectorAll('.nav-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+
+    function getActiveBot() { return bots.find((b) => b.id === activeBotId) || bots[0] || null; }
+    function embedCodeFor(botId) { return `<script src="${window.location.origin}/widget.js?botId=${botId}"><\/script>`; }
+
+    function renderActivityChart() {
+      const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      const vals = [42, 68, 54, 82, 95, 74, 60];
+      const leads = [14, 24, 18, 30, 38, 28, 20];
+      document.getElementById('activity-chart').innerHTML = days.map((d, i) => `
+        <div class="bar-col">
+          <div class="bar" style="height:${vals[i]}%;"><div class="bar-fill" style="height:${Math.round((leads[i]/vals[i])*100)}%;"></div></div>
+          <div class="bar-lbl">${d}</div>
+        </div>
+      `).join('');
+    }
+
+    async function loadStats() {
+      const s = await fetch('/api/stats').then((r) => r.json());
+      document.getElementById('st-bots').textContent = s.totalBots;
+      document.getElementById('st-chats').textContent = s.totalChats;
+      document.getElementById('st-msgs').textContent = `${s.totalMessages} messages total`;
+      document.getElementById('st-leads').textContent = s.totalLeads;
+      document.getElementById('st-new').textContent = `${s.newLeads} awaiting reply`;
+      document.getElementById('st-conv').textContent = `${s.conversionRate}%`;
+    }
+
+    async function loadBots() {
+      bots = await fetch('/api/bots').then((r) => r.json());
+      if (!activeBotId || !bots.some((b) => b.id === activeBotId)) activeBotId = bots[0]?.id || '';
+      document.getElementById('global-bot-select').innerHTML = bots.map((b) => `<option value="${b.id}" ${b.id === activeBotId ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
+      renderActiveBot();
+      renderBotsGrid();
+    }
+
+    function renderBotsGrid() {
+      document.getElementById('bots-grid').innerHTML = bots.map((b) => `
+        <div class="bot-card ${b.id === activeBotId ? 'selected' : ''}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="display:flex;align-items:center;gap:9px;">
+              <span style="width:11px;height:11px;border-radius:50%;background:${esc(b.accentColor)};display:inline-block;"></span>
+              <strong style="font-size:14.5px;">${esc(b.name)}</strong>
+            </div>
+            <span style="font-size:11.5px;color:var(--muted);font-family:'JetBrains Mono',monospace;">${b.knowledgeCount || 0} KB</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(b.websiteUrl || 'No URL connected')}</div>
+          <div style="font-size:12.5px;color:var(--ink-2);">${b.stats?.totalChats || 0} chats · <strong>${b.leadsCount || 0} leads</strong></div>
+          <div style="display:flex;gap:8px;margin-top:4px;">
+            <button class="btn btn-outline btn-sm" onclick="selectBot('${b.id}')">${b.id === activeBotId ? 'Selected' : 'Manage'}</button>
+            <a class="btn btn-dark btn-sm" href="/demo?botId=${b.id}" target="_blank">Preview ↗</a>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    window.selectBot = function (id) {
+      activeBotId = id;
+      document.getElementById('global-bot-select').value = id;
+      renderActiveBot();
+      renderBotsGrid();
+      resetSandbox();
+      toast('Switched active bot');
+    };
+
+    function renderActiveBot() {
+      const bot = getActiveBot();
+      if (!bot) return;
+      const code = embedCodeFor(bot.id);
+      document.getElementById('overview-embed').textContent = code;
+      document.getElementById('embed-snippet').textContent = code;
+      document.getElementById('preview-link').href = `/demo?botId=${bot.id}`;
+      document.getElementById('embed-demo-link').href = `/demo?botId=${bot.id}`;
+
+      document.getElementById('eb-name').value = bot.name || '';
+      document.getElementById('eb-company').value = bot.companyName || '';
+      document.getElementById('eb-url').value = bot.websiteUrl || '';
+      document.getElementById('eb-color').value = bot.accentColor || '#0f766e';
+      document.getElementById('eb-welcome').value = bot.welcomeMessage || '';
+      document.getElementById('eb-capture').value = bot.capturePrompt || '';
+      document.getElementById('eb-starters').value = (bot.starterQuestions || []).join(', ');
+      document.getElementById('crawl-url').value = bot.websiteUrl || '';
+
+      const kb = bot.knowledge || [];
+      document.getElementById('kb-count').textContent = kb.length;
+      document.getElementById('kb-list').innerHTML = kb.length === 0
+        ? '<div style="color:var(--muted);font-size:13.5px;">No entries yet. Crawl a website URL or add an FAQ above.</div>'
+        : kb.map((k) => `
+          <div class="kb-item">
+            <div style="min-width:0;">
+              <div class="kb-title">${esc(k.title || k.question || 'Entry')}</div>
+              <div class="kb-body">${esc(k.answer)}</div>
+              <div class="kb-meta">${esc(k.source || 'manual')}</div>
+            </div>
+            <button class="btn btn-danger btn-sm" style="height:30px;flex-shrink:0;" onclick="deleteKb('${k.id}')">Remove</button>
+          </div>
+        `).join('');
+    }
+
+    window.deleteKb = async function (kbId) {
+      const bot = getActiveBot();
+      if (!bot) return;
+      await fetch(`/api/bots/${bot.id}/knowledge/${kbId}`, { method: 'DELETE' });
+      toast('Entry removed');
+      await loadBots();
+    };
+
+    async function loadLeads() {
+      const q = document.getElementById('lead-search').value.trim();
+      const status = document.getElementById('lead-filter').value;
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (status) params.set('status', status);
+      const leads = await fetch(`/api/leads?${params}`).then((r) => r.json());
+
+      document.getElementById('overview-leads').innerHTML = leads.slice(0, 5).map((l) => `
+        <tr>
+          <td><div class="avatar-cell"><span class="lead-avatar">${esc(initials(l.name))}</span><strong>${esc(l.name)}</strong></div></td>
+          <td style="color:var(--ink-2);font-family:'JetBrains Mono',monospace;font-size:12px;">${esc(l.phone || l.email || '—')}</td>
+          <td><span class="badge badge-${esc(l.status)}">${esc(l.status)}</span></td>
+        </tr>
+      `).join('') || '<tr><td colspan="3" style="color:var(--muted);">No leads yet.</td></tr>';
+
+      document.getElementById('leads-tbody').innerHTML = leads.map((l) => {
+        const wa = waLink(l.phone, l.name);
+        return `
+          <tr>
+            <td>
+              <div class="avatar-cell">
+                <span class="lead-avatar">${esc(initials(l.name))}</span>
+                <div>
+                  <strong>${esc(l.name)}</strong>
+                  <div style="font-size:12px;color:var(--muted);max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(l.lastMessage)}</div>
+                </div>
+              </div>
+            </td>
+            <td style="font-family:'JetBrains Mono',monospace;font-size:12.5px;">${esc(l.phone || '—')}</td>
+            <td style="font-size:12.5px;color:var(--ink-2);">${esc(l.email || '—')}</td>
+            <td>${esc(l.botName || '—')}</td>
+            <td>
+              <select onchange="updateLeadStatus('${l.id}', this.value)" style="background:var(--bg);border:1px solid var(--border-strong);color:var(--ink);padding:5px 8px;border-radius:7px;font-size:12px;font-weight:500;">
+                ${['new', 'contacted', 'qualified', 'closed'].map((s) => `<option value="${s}" ${l.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </td>
+            <td style="white-space:nowrap;display:flex;gap:6px;">
+              ${wa ? `<a class="btn btn-accent btn-sm" href="${wa}" target="_blank">WhatsApp</a>` : ''}
+              ${l.conversationId ? `<button class="btn btn-outline btn-sm" onclick="viewTranscript('${l.conversationId}')">Chat</button>` : ''}
+              <button class="btn btn-danger btn-sm" onclick="deleteLead('${l.id}')">×</button>
+            </td>
+          </tr>
+        `;
+      }).join('') || '<tr><td colspan="6" style="color:var(--muted);">No matching leads found.</td></tr>';
+    }
+
+    window.updateLeadStatus = async function (id, status) {
+      await fetch(`/api/leads/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
+      toast('Status updated');
+      loadStats();
+    };
+    window.deleteLead = async function (id) {
+      await fetch(`/api/leads/${id}`, { method: 'DELETE' });
+      toast('Lead deleted');
+      loadLeads();
+      loadStats();
+    };
+    window.viewTranscript = async function (convId) {
+      const res = await fetch(`/api/conversations/${convId}`);
+      if (!res.ok) return toast('Transcript unavailable');
+      const conv = await res.json();
+      document.getElementById('transcript-body').innerHTML = (conv.messages || []).map((m) => `
+        <div class="s-msg ${m.role === 'user' ? 'user' : 'bot'}" style="max-width:92%;">${esc(m.text)}</div>
+      `).join('');
+      openModal('transcript-modal');
+    };
+
+    function resetSandbox() {
+      const bot = getActiveBot();
+      sandboxVisitorId = 'sandbox_' + Date.now().toString(36);
+      const wrap = document.getElementById('sandbox-msgs');
+      wrap.innerHTML = '';
+      if (bot) {
+        const d = document.createElement('div');
+        d.className = 's-msg bot';
+        d.textContent = bot.welcomeMessage;
+        wrap.appendChild(d);
+      }
+    }
+
+    async function loadSettings() {
+      const s = await fetch('/api/settings').then((r) => r.json());
+      document.getElementById('set-agency').value = s.agencyName || 'LeadBot';
+      document.getElementById('set-currency').value = s.currency || 'INR';
+      document.getElementById('gemini-status').textContent = s.hasGeminiKey ? `(Connected: ${s.geminiKeyPreview || 'env'})` : '(Using local matcher)';
+    }
+
+    document.getElementById('global-bot-select').addEventListener('change', (e) => selectBot(e.target.value));
+    document.getElementById('btn-new-bot').addEventListener('click', () => openModal('new-bot-modal'));
+    document.getElementById('overview-copy-embed').addEventListener('click', () => {
+      navigator.clipboard.writeText(document.getElementById('overview-embed').textContent);
+      toast('Embed code copied');
+    });
+    document.getElementById('copy-embed-btn').addEventListener('click', () => {
+      navigator.clipboard.writeText(document.getElementById('embed-snippet').textContent);
+      toast('Embed code copied');
+    });
+    document.getElementById('lead-search').addEventListener('input', loadLeads);
+    document.getElementById('lead-filter').addEventListener('change', loadLeads);
+
+    document.getElementById('create-bot-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = {
+        name: document.getElementById('nb-name').value,
+        companyName: document.getElementById('nb-name').value,
+        websiteUrl: document.getElementById('nb-url').value,
+        accentColor: document.getElementById('nb-color').value,
+        welcomeMessage: document.getElementById('nb-welcome').value
+      };
+      const res = await fetch('/api/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.ok) {
+        const created = await res.json();
+        activeBotId = created.id;
+        closeModal('new-bot-modal');
+        e.target.reset();
+        toast('New bot created');
+        await loadBots();
+        await loadStats();
+        switchTab('knowledge');
+      }
+    });
+
+    document.getElementById('edit-bot-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const bot = getActiveBot();
+      if (!bot) return;
+      const body = {
+        name: document.getElementById('eb-name').value,
+        companyName: document.getElementById('eb-company').value,
+        websiteUrl: document.getElementById('eb-url').value,
+        accentColor: document.getElementById('eb-color').value,
+        welcomeMessage: document.getElementById('eb-welcome').value,
+        capturePrompt: document.getElementById('eb-capture').value,
+        starterQuestions: document.getElementById('eb-starters').value.split(',').map((s) => s.trim()).filter(Boolean)
+      };
+      const res = await fetch(`/api/bots/${bot.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.ok) { toast('Bot settings saved'); await loadBots(); }
+    });
+
+    document.getElementById('btn-delete-bot').addEventListener('click', async () => {
+      const bot = getActiveBot();
+      if (!bot || bots.length <= 1) return toast('Keep at least one bot active.');
+      await fetch(`/api/bots/${bot.id}`, { method: 'DELETE' });
+      activeBotId = '';
+      toast('Bot deleted');
+      await loadBots();
+      await loadStats();
+      await loadLeads();
+    });
+
+    document.getElementById('crawl-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const bot = getActiveBot();
+      if (!bot) return;
+      const btn = document.getElementById('crawl-btn');
+      const status = document.getElementById('crawl-status');
+      btn.disabled = true;
+      btn.textContent = 'Crawling...';
+      status.style.color = '#6b7280';
+      status.textContent = 'Reading webpage content...';
+      try {
+        const res = await fetch(`/api/bots/${bot.id}/crawl`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: document.getElementById('crawl-url').value })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          status.style.color = '#dc2626';
+          status.textContent = data.error || 'Could not crawl URL.';
+        } else {
+          status.style.color = '#0f766e';
+          status.textContent = `Imported ${data.addedCount} sections from ${data.url}.`;
+          toast(`Added ${data.addedCount} knowledge sections`);
+          await loadBots();
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Crawl & train';
+      }
+    });
+
+    document.getElementById('kb-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const bot = getActiveBot();
+      if (!bot) return;
+      const body = {
+        type: 'faq',
+        title: document.getElementById('kb-question').value,
+        question: document.getElementById('kb-question').value,
+        answer: document.getElementById('kb-answer').value
+      };
+      const res = await fetch(`/api/bots/${bot.id}/knowledge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.ok) { e.target.reset(); toast('FAQ saved'); await loadBots(); }
+    });
+
+    document.getElementById('sandbox-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const bot = getActiveBot();
+      const input = document.getElementById('sandbox-input');
+      const text = input.value.trim();
+      if (!bot || !text) return;
+      input.value = '';
+      const wrap = document.getElementById('sandbox-msgs');
+
+      const u = document.createElement('div');
+      u.className = 's-msg user';
+      u.textContent = text;
+      wrap.appendChild(u);
+      wrap.scrollTop = wrap.scrollHeight;
+
+      const res = await fetch(`/api/chat/${bot.id}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, visitorId: sandboxVisitorId, sourceUrl: 'dashboard-sandbox' })
+      });
+      const data = await res.json();
+      const b = document.createElement('div');
+      b.className = 's-msg bot';
+      b.textContent = data.reply || data.error || 'Error';
+      wrap.appendChild(b);
+      if (data.leadCaptured) { toast('Lead saved to CRM'); loadLeads(); loadStats(); }
+      wrap.scrollTop = wrap.scrollHeight;
+    });
+
+    document.getElementById('settings-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = {
+        agencyName: document.getElementById('set-agency').value,
+        currency: document.getElementById('set-currency').value,
+        geminiApiKey: document.getElementById('set-gemini').value
+      };
+      await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      document.getElementById('set-gemini').value = '';
+      toast('Settings saved');
+      loadSettings();
+    });
+
+    document.getElementById('btn-clear-gemini').addEventListener('click', async () => {
+      await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clearGeminiKey: true }) });
+      toast('API key removed');
+      loadSettings();
+    });
+
+    (async () => {
+      renderActivityChart();
+      await loadBots();
+      await loadStats();
+      await loadLeads();
+      await loadSettings();
+      resetSandbox();
+    })();
+  </script>
+</body>
+</html>
