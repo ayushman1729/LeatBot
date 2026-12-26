@@ -285,6 +285,38 @@ async function notifyNewLead(owner, bot, lead) {
       console.error('[Alert] Webhook failed:', err.message);
     }
   }
+
+  // 3) Optional Email Alert via Resend HTTP API (only after per-user OTP verification!)
+  const resendKey = (owner.resendApiKey || process.env.RESEND_API_KEY || '').trim();
+  const toEmail = (owner.alertEmail || '').trim();
+  const fromEmail = (process.env.RESEND_FROM || 'LeatBot Alerts <onboarding@resend.dev>').trim();
+  if (owner.alertEmailVerified && resendKey && toEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+    try {
+      await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [toEmail],
+          subject: `New Lead on ${bot.companyName || bot.name}: ${lead.name || 'Visitor'}`,
+          text,
+          html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#111318;">
+            <h2 style="margin:0 0 12px;">New Lead Captured — ${bot.companyName || bot.name}</h2>
+            <p><strong>Name:</strong> ${lead.name || 'Visitor'}<br>
+            <strong>Phone:</strong> ${lead.phone || '—'}<br>
+            <strong>Email:</strong> ${lead.email || '—'}<br>
+            <strong>Message:</strong> ${(lead.lastMessage || '').replace(/</g, '&lt;')}</p>
+            <p style="font-size:12px;color:#6b7280;">View full chat in your LeatBot dashboard.</p>
+          </div>`
+        })
+      });
+    } catch (err) {
+      console.error('[Alert] Email failed:', err.message);
+    }
+  }
 }
 
 function getEffectiveGeminiKey(db, owner) {
@@ -312,6 +344,9 @@ app.get('/api/settings', requireAuth, (req, res) => {
     isOwnKey: Boolean(userKey),
     geminiKeyPreview: key ? `${key.slice(0, 6)}••••${key.slice(-4)}` : '',
     alertWebhookUrl: user.alertWebhookUrl || '',
+    alertEmail: user.alertEmail || user.email || '',
+    alertEmailVerified: Boolean(user.alertEmailVerified),
+    hasResendKey: Boolean(user.resendApiKey || process.env.RESEND_API_KEY),
     hasTelegram: Boolean(user.telegramBotToken && user.telegramChatId),
     telegramChatId: user.telegramChatId || ''
   });
@@ -324,12 +359,22 @@ app.put('/api/settings', requireAuth, (req, res) => {
 
   const {
     agencyName, currency, geminiApiKey, clearGeminiKey,
-    alertWebhookUrl, telegramBotToken, telegramChatId, clearTelegram
+    alertWebhookUrl, alertEmail, resendApiKey, telegramBotToken, telegramChatId, clearTelegram
   } = req.body || {};
 
   if (typeof agencyName === 'string') user.agencyName = agencyName.trim() || 'LeatBot AI';
   if (typeof currency === 'string' && ['INR', 'USD'].includes(currency)) user.currency = currency;
   if (typeof alertWebhookUrl === 'string') user.alertWebhookUrl = alertWebhookUrl.trim();
+  if (typeof alertEmail === 'string') {
+    const cleanEmail = alertEmail.trim().toLowerCase();
+    if (cleanEmail !== (user.alertEmail || '').toLowerCase()) {
+      user.alertEmail = cleanEmail;
+      user.alertEmailVerified = false;
+    }
+  }
+  if (typeof resendApiKey === 'string' && resendApiKey.trim().length > 0) {
+    user.resendApiKey = resendApiKey.trim();
+  }
 
   if (clearGeminiKey) {
     user.geminiApiKey = '';
@@ -388,11 +433,82 @@ app.post('/api/settings/test-gemini', requireAuth, async (req, res) => {
   }
 });
 
+app.post('/api/settings/send-email-otp', requireAuth, async (req, res) => {
+  const db = readDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  if (!user) return res.status(404).json({ ok: false, error: 'User not found' });
+
+  const email = String(req.body?.email || user.alertEmail || user.email || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid email address.' });
+  }
+  const resendKey = (req.body?.resendApiKey || user.resendApiKey || process.env.RESEND_API_KEY || '').trim();
+  if (!resendKey) {
+    return res.status(400).json({ ok: false, error: 'Add a Resend API Key (free at resend.com) first.' });
+  }
+
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  user.pendingAlertEmail = email;
+  user.emailOtp = otp;
+  user.emailOtpExpiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  if (req.body?.resendApiKey && String(req.body.resendApiKey).trim()) {
+    user.resendApiKey = String(req.body.resendApiKey).trim();
+  }
+  writeDb(db);
+
+  try {
+    const fromEmail = (process.env.RESEND_FROM || 'LeatBot Alerts <onboarding@resend.dev>').trim();
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [email],
+        subject: `LeatBot Verification Code: ${otp}`,
+        text: `Your LeatBot alert email verification code is ${otp}. It expires in 15 minutes.`
+      })
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      return res.status(400).json({ ok: false, error: err?.message || `Email API returned HTTP ${r.status}` });
+    }
+    res.json({ ok: true, message: `6-digit OTP sent to ${email}!` });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || 'Could not send OTP email.' });
+  }
+});
+
+app.post('/api/settings/verify-email-otp', requireAuth, (req, res) => {
+  const db = readDb();
+  const user = db.users.find((u) => u.id === req.user.id);
+  if (!user) return res.status(404).json({ ok: false, error: 'User not found' });
+
+  const code = String(req.body?.otp || '').trim();
+  if (!user.emailOtp || !user.pendingAlertEmail) {
+    return res.status(400).json({ ok: false, error: 'Request an OTP first.' });
+  }
+  if (Date.now() > new Date(user.emailOtpExpiresAt || 0).getTime()) {
+    return res.status(400).json({ ok: false, error: 'OTP expired. Please send a new one.' });
+  }
+  if (code !== user.emailOtp) {
+    return res.status(400).json({ ok: false, error: 'Invalid OTP code.' });
+  }
+
+  user.alertEmail = user.pendingAlertEmail;
+  user.alertEmailVerified = true;
+  delete user.emailOtp;
+  delete user.emailOtpExpiresAt;
+  delete user.pendingAlertEmail;
+  writeDb(db);
+  res.json({ ok: true, alertEmail: user.alertEmail, message: 'Alert email verified! You will now receive lead alerts.' });
+});
+
 app.post('/api/settings/test-alert', requireAuth, async (req, res) => {
   const db = readDb();
   const user = db.users.find((u) => u.id === req.user.id) || req.user;
-  if (!user.alertWebhookUrl && !(user.telegramBotToken && user.telegramChatId)) {
-    return res.status(400).json({ ok: false, error: 'Save a Telegram Bot Token + Chat ID or Webhook URL first.' });
+  const hasEmail = Boolean((user.resendApiKey || process.env.RESEND_API_KEY) && (user.alertEmail || user.email));
+  if (!hasEmail && !user.alertWebhookUrl && !(user.telegramBotToken && user.telegramChatId)) {
+    return res.status(400).json({ ok: false, error: 'Save an Email + Resend API Key, Telegram Bot Token + Chat ID, or Webhook URL first.' });
   }
   await notifyNewLead(
     user,
