@@ -710,6 +710,24 @@ app.post('/api/bots', requireAuth, (req, res) => {
     return res.status(400).json({ error: 'Bot name is required' });
   }
 
+  // Enforce per-plan bot limits matching pricing page (Free Trial: 1, Pro: 5, Agency: unlimited)
+  const owner = (db.users || []).find((u) => u.id === req.user.id);
+  const ownerPlan = (owner?.plan || 'trial').toLowerCase();
+  const existingCount = (db.bots || []).filter((b) => b.ownerId === req.user.id).length;
+  const maxBots = ownerPlan === 'agency' ? Infinity : (ownerPlan === 'pro' ? 5 : 1);
+
+  if (existingCount >= maxBots) {
+    const upgradeUrl = ownerPlan === 'pro' ? 'https://rzp.io/rzp/tJL9cMD3' : 'https://rzp.io/rzp/Jgx5HEEM';
+    const nextPlan = ownerPlan === 'pro' ? 'Agency (₹1,999/mo) for unlimited bots' : 'Pro (₹499/mo) for up to 5 bots';
+    return res.status(403).json({
+      error: `Your ${ownerPlan === 'pro' ? 'Pro' : 'Free Trial'} plan allows up to ${maxBots} website bot${maxBots === 1 ? '' : 's'}. Upgrade to ${nextPlan}.`,
+      limitReached: true,
+      maxBots,
+      plan: ownerPlan,
+      upgradeUrl
+    });
+  }
+
   const now = new Date().toISOString();
   const bot = {
     id: genId('bot'),
