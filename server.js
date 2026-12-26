@@ -427,6 +427,56 @@ app.get('/api/widget/:botId/config', (req, res) => {
   });
 });
 
+// ─── Public Pre-Chat Lead Gate (Name + Email Validation) ──────────────────────
+app.post('/api/widget/:botId/lead', (req, res) => {
+  const db = readDb();
+  const bot = db.bots.find((b) => b.id === req.params.botId);
+  if (!bot) return res.status(404).json({ error: 'Bot not found' });
+  if (!isDomainAllowed(bot, req)) {
+    return res.status(403).json({ error: 'This LeadBot script is locked to an authorized domain.' });
+  }
+
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const phone = String(req.body?.phone || '').trim();
+  const visitorId = String(req.body?.visitorId || genId('vis')).trim();
+  const sourceUrl = String(req.body?.sourceUrl || '').trim().slice(0, 300);
+
+  if (!name || name.length < 2) {
+    return res.status(400).json({ error: 'Please enter your valid name.' });
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+
+  const now = new Date().toISOString();
+  let lead = db.leads.find((l) => l.botId === bot.id && l.email === email);
+  if (lead) {
+    lead.name = name;
+    if (phone) lead.phone = phone;
+  } else {
+    lead = {
+      id: genId('lead'),
+      botId: bot.id,
+      botName: bot.companyName || bot.name,
+      conversationId: '',
+      visitorId,
+      name,
+      email,
+      phone,
+      lastMessage: 'Connected via pre-chat welcome form',
+      status: 'new',
+      sourceUrl: sourceUrl || bot.websiteUrl || '',
+      createdAt: now
+    };
+    db.leads.unshift(lead);
+  }
+  writeDb(db);
+
+  const greeting = `Dear ${name}, you are now connected with ${bot.companyName || bot.name}. How can I help you today?`;
+  res.status(201).json({ ok: true, leadId: lead.id, name, email, greeting });
+});
+
 // ─── Public AI Chat Endpoint (Domain Locked) ──────────────────────────────────
 app.post('/api/chat/:botId', async (req, res) => {
   const db = readDb();
@@ -477,14 +527,16 @@ app.post('/api/chat/:botId', async (req, res) => {
       (l) => l.botId === bot.id && (
         (result.leadInfo.email && l.email === result.leadInfo.email) ||
         (result.leadInfo.phone && l.phone === result.leadInfo.phone) ||
-        l.conversationId === conv.id
+        l.conversationId === conv.id ||
+        (l.visitorId && l.visitorId === visitorId)
       )
     );
 
     if (existing) {
-      if (result.leadInfo.name && !existing.name) existing.name = result.leadInfo.name;
+      if (result.leadInfo.name && (!existing.name || existing.name === 'Website Visitor')) existing.name = result.leadInfo.name;
       if (result.leadInfo.email && !existing.email) existing.email = result.leadInfo.email;
       if (result.leadInfo.phone && !existing.phone) existing.phone = result.leadInfo.phone;
+      existing.conversationId = conv.id;
       existing.lastMessage = message;
       capturedLead = existing;
     } else {
@@ -493,6 +545,7 @@ app.post('/api/chat/:botId', async (req, res) => {
         botId: bot.id,
         botName: bot.companyName || bot.name,
         conversationId: conv.id,
+        visitorId,
         name: result.leadInfo.name || 'Website Visitor',
         email: result.leadInfo.email || '',
         phone: result.leadInfo.phone || '',
@@ -502,6 +555,40 @@ app.post('/api/chat/:botId', async (req, res) => {
         createdAt: now
       };
       db.leads.unshift(capturedLead);
+    }
+  } else {
+    // Link existing pre-chat lead to this conversation if present
+    const preLead = db.leads.find((l) => l.botId === bot.id && l.visitorId === visitorId);
+    if (preLead) {
+      preLead.conversationId = conv.id;
+      preLead.lastMessage = message;
+    }
+  }
+
+  // Save visitor query for future reuse / FAQ training
+  db.queries = db.queries || [];
+  const normQ = message.toLowerCase().trim();
+  if (normQ.length >= 4 && !/^(hi|hello|hey|thanks|thank you)\b/.test(normQ)) {
+    const existingQ = db.queries.find((q) => q.botId === bot.id && q.normalized === normQ);
+    if (existingQ) {
+      existingQ.count += 1;
+      existingQ.lastAskedAt = now;
+      existingQ.lastReply = result.reply;
+      existingQ.matchedSource = result.matchedSource;
+    } else {
+      db.queries.unshift({
+        id: genId('qry'),
+        botId: bot.id,
+        botName: bot.companyName || bot.name,
+        question: message,
+        normalized: normQ,
+        lastReply: result.reply,
+        matchedSource: result.matchedSource || 'fallback',
+        needsAnswer: result.matchedSource === 'fallback' || result.matchedSource === 'intent-contact',
+        count: 1,
+        promoted: false,
+        lastAskedAt: now
+      });
     }
   }
 
@@ -603,6 +690,44 @@ app.get('/api/conversations/:id', requireAuth, (req, res) => {
   if (!conv) return res.status(404).json({ error: 'Conversation not found' });
   if (!myIds.has(conv.botId)) return res.status(403).json({ error: 'Forbidden' });
   res.json(conv);
+});
+
+// ─── Saved Visitor Queries (Self-Learning FAQ Queue) ──────────────────────────
+app.get('/api/queries', requireAuth, (req, res) => {
+  const db = readDb();
+  const myIds = userBotIds(db, req.user.id);
+  const queries = (db.queries || []).filter((q) => myIds.has(q.botId));
+  res.json(queries);
+});
+
+app.post('/api/queries/:id/promote', requireAuth, (req, res) => {
+  const db = readDb();
+  const myIds = userBotIds(db, req.user.id);
+  const query = (db.queries || []).find((q) => q.id === req.params.id);
+  if (!query) return res.status(404).json({ error: 'Query not found' });
+  if (!myIds.has(query.botId)) return res.status(403).json({ error: 'Forbidden' });
+
+  const bot = db.bots.find((b) => b.id === query.botId);
+  if (!bot) return res.status(404).json({ error: 'Bot not found' });
+
+  const answer = String(req.body?.answer || '').trim();
+  if (!answer) return res.status(400).json({ error: 'Please provide an answer for this FAQ.' });
+
+  const entry = {
+    id: genId('kb'),
+    type: 'faq',
+    title: query.question.slice(0, 100),
+    question: query.question,
+    answer,
+    source: 'visitor-query',
+    createdAt: new Date().toISOString()
+  };
+  bot.knowledge = [entry, ...(bot.knowledge || [])];
+  query.promoted = true;
+  query.needsAnswer = false;
+  query.lastReply = answer;
+  writeDb(db);
+  res.status(201).json({ ok: true, entry });
 });
 
 // ─── Clean Page Routes ────────────────────────────────────────────────────────

@@ -461,6 +461,19 @@
     <div class="tab-pane" id="tab-messages">
       <div class="panel">
         <div class="panel-head">
+          <div><h2>Saved Visitor Queries</h2><p class="hint">Every question visitors ask is saved here — turn repeated questions into permanent FAQs.</p></div>
+          <button class="btn btn-outline btn-sm" onclick="loadQueries()">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Question Asked</th><th>Bot</th><th>Times</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="queries-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
           <div><h2>Visitor Messages</h2><p class="hint">Private chat logs for your bots only — other accounts cannot view these.</p></div>
           <button class="btn btn-outline btn-sm" onclick="loadConversations()">Refresh</button>
         </div>
@@ -592,7 +605,7 @@
       document.getElementById('page-title').textContent = title;
       document.getElementById('page-sub').textContent = sub;
       if (tab === 'leads') loadLeads();
-      if (tab === 'messages') loadConversations();
+      if (tab === 'messages') { loadConversations(); loadQueries(); }
       if (tab === 'embed') resetSandbox();
     }
     document.querySelectorAll('.nav-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
@@ -781,6 +794,33 @@
         </tr>
       `).join('') || '<tr><td colspan="4" style="color:var(--muted);">No visitor messages yet.</td></tr>';
     }
+
+    async function loadQueries() {
+      const queries = await apiFetch('/api/queries').then((r) => r.json());
+      document.getElementById('queries-tbody').innerHTML = queries.map((q) => `
+        <tr>
+          <td><strong>${esc(q.question)}</strong><div style="font-size:12px;color:var(--muted);max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Last reply: ${esc(q.lastReply || '')}</div></td>
+          <td>${esc(q.botName)}</td>
+          <td style="font-family:'JetBrains Mono',monospace;font-size:12px;">${q.count}×</td>
+          <td><span class="badge ${q.promoted ? 'badge-qualified' : (q.needsAnswer ? 'badge-contacted' : 'badge-new')}">${q.promoted ? 'Saved FAQ' : (q.needsAnswer ? 'Needs FAQ' : 'Answered')}</span></td>
+          <td><button class="btn btn-outline btn-sm" onclick="promoteQuery('${q.id}', ${JSON.stringify(q.question)})">${q.promoted ? 'Update FAQ' : 'Turn into FAQ'}</button></td>
+        </tr>
+      `).join('') || '<tr><td colspan="5" style="color:var(--muted);">No saved visitor queries yet.</td></tr>';
+    }
+
+    window.promoteQuery = async function (queryId, question) {
+      const answer = window.prompt(`Write the exact answer your bot should give for:\n"${question}"`);
+      if (!answer || !answer.trim()) return;
+      const res = await apiFetch(`/api/queries/${queryId}/promote`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answer: answer.trim() })
+      });
+      if (res.ok) {
+        toast('Saved to Knowledge Base!');
+        await loadQueries();
+        await loadBots();
+      }
+    };
 
     function resetSandbox() {
       const bot = getActiveBot();

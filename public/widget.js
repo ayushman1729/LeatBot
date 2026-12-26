@@ -34,6 +34,12 @@
   let isOpen = false;
   let hasStarted = false;
   let isSending = false;
+  const profileKey = `leadbot_profile_${botId}`;
+  let visitorProfile = null;
+  try {
+    const saved = localStorage.getItem(profileKey);
+    if (saved) visitorProfile = JSON.parse(saved);
+  } catch (e) {}
 
   // Create isolated Shadow DOM host so host website CSS never breaks the widget
   const host = document.createElement('div');
@@ -151,6 +157,26 @@
         padding: 0 12px 9px;
       }
       .lb-footer a { color: ${accent}; text-decoration: none; font-weight: 600; }
+      .lb-prechat {
+        flex: 1; padding: 22px 20px; background: #f8fafc;
+        display: flex; flex-direction: column; justify-content: center; gap: 12px;
+      }
+      .lb-prechat h3 { font-size: 16px; color: #0f172a; margin: 0; }
+      .lb-prechat p { font-size: 13px; color: #475569; margin: 0 0 4px; line-height: 1.45; }
+      .lb-prechat input {
+        width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px;
+        font-size: 13.5px; color: #0f172a; outline: none; background: #fff;
+      }
+      .lb-prechat input:focus { border-color: ${accent}; }
+      .lb-prechat-err {
+        font-size: 12px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca;
+        border-radius: 8px; padding: 7px 10px; display: none;
+      }
+      .lb-prechat-btn {
+        width: 100%; border: none; border-radius: 10px; padding: 11px 14px;
+        background: ${accent}; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer;
+      }
+      .lb-prechat-btn:disabled { opacity: 0.6; cursor: not-allowed; }
     `;
   }
 
@@ -178,6 +204,15 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
+        <div class="lb-prechat" id="lb-prechat" style="display:none;">
+          <h3>Start a conversation</h3>
+          <p>Enter your details to connect directly with ${escapeHtml(config.companyName || 'our team')}.</p>
+          <div class="lb-prechat-err" id="lb-prechat-err"></div>
+          <input id="lb-pre-name" type="text" placeholder="Your full name *" autocomplete="name" />
+          <input id="lb-pre-email" type="email" placeholder="Your email address *" autocomplete="email" />
+          <input id="lb-pre-phone" type="tel" placeholder="Phone / WhatsApp (optional)" autocomplete="tel" />
+          <button class="lb-prechat-btn" id="lb-pre-submit" type="button">Connect now →</button>
+        </div>
         <div class="lb-messages" id="lb-messages"></div>
         <form class="lb-form" id="lb-form">
           <input class="lb-input" id="lb-input" type="text" placeholder="${escapeHtml(config.placeholder || 'Type a message...')}" autocomplete="off" />
@@ -198,9 +233,28 @@
     const launcher = shadow.getElementById('lb-launcher');
     const closeBtn = shadow.getElementById('lb-close');
     const messagesEl = shadow.getElementById('lb-messages');
+    const prechatEl = shadow.getElementById('lb-prechat');
+    const preErr = shadow.getElementById('lb-prechat-err');
+    const preName = shadow.getElementById('lb-pre-name');
+    const preEmail = shadow.getElementById('lb-pre-email');
+    const prePhone = shadow.getElementById('lb-pre-phone');
+    const preSubmit = shadow.getElementById('lb-pre-submit');
     const form = shadow.getElementById('lb-form');
     const input = shadow.getElementById('lb-input');
     const sendBtn = shadow.getElementById('lb-send');
+
+    function showChatMode() {
+      prechatEl.style.display = 'none';
+      messagesEl.style.display = 'flex';
+      form.style.display = 'flex';
+    }
+
+    function showPrechatMode() {
+      prechatEl.style.display = 'flex';
+      messagesEl.style.display = 'none';
+      form.style.display = 'none';
+      setTimeout(() => preName.focus(), 140);
+    }
 
     function scrollBottom() {
       messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -222,10 +276,18 @@
       scrollBottom();
     }
 
-    function renderInitial() {
+    function renderInitial(customGreeting) {
       if (hasStarted) return;
       hasStarted = true;
-      addMessage('bot', config.welcomeMessage);
+      showChatMode();
+      if (customGreeting) {
+        addMessage('bot', customGreeting);
+        showLeadSavedBadge();
+      } else if (visitorProfile && visitorProfile.name) {
+        addMessage('bot', `Dear ${visitorProfile.name}, you are now connected with ${config.companyName}. How can I help you today?`);
+      } else {
+        addMessage('bot', config.welcomeMessage);
+      }
       if (Array.isArray(config.starterQuestions) && config.starterQuestions.length > 0) {
         const startersWrap = document.createElement('div');
         startersWrap.className = 'lb-starters';
@@ -249,10 +311,58 @@
       isOpen = typeof force === 'boolean' ? force : !isOpen;
       win.classList.toggle('open', isOpen);
       if (isOpen) {
-        renderInitial();
-        setTimeout(() => input.focus(), 160);
+        if (visitorProfile && visitorProfile.email) {
+          renderInitial();
+          setTimeout(() => input.focus(), 160);
+        } else {
+          showPrechatMode();
+        }
       }
     }
+
+    preSubmit.addEventListener('click', async () => {
+      preErr.style.display = 'none';
+      const name = (preName.value || '').trim();
+      const email = (preEmail.value || '').trim().toLowerCase();
+      const phone = (prePhone.value || '').trim();
+
+      if (!name || name.length < 2) {
+        preErr.textContent = 'Please enter your valid name.';
+        preErr.style.display = 'block';
+        return;
+      }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        preErr.textContent = 'Please enter a valid email address.';
+        preErr.style.display = 'block';
+        return;
+      }
+
+      preSubmit.disabled = true;
+      preSubmit.textContent = 'Connecting...';
+      try {
+        const res = await fetch(`${apiBase}/api/widget/${encodeURIComponent(botId)}/lead`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, phone, visitorId, sourceUrl: window.location.href })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          preErr.textContent = data.error || 'Could not validate details.';
+          preErr.style.display = 'block';
+          return;
+        }
+        visitorProfile = { name: data.name, email: data.email, phone };
+        try { localStorage.setItem(profileKey, JSON.stringify(visitorProfile)); } catch (e) {}
+        renderInitial(data.greeting);
+        setTimeout(() => input.focus(), 120);
+      } catch (err) {
+        preErr.textContent = 'Connection error. Please try again.';
+        preErr.style.display = 'block';
+      } finally {
+        preSubmit.disabled = false;
+        preSubmit.textContent = 'Connect now →';
+      }
+    });
 
     async function sendMessage(text) {
       const clean = (text || '').trim();
