@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const crypto = require('crypto');
 const path = require('path');
 const { initStore, getStorageMode, readDb, writeDb, genId, genToken, hashPassword, verifyPassword } = require('./lib/store');
 const { crawlWebsite, generateReply } = require('./lib/ai');
@@ -8,7 +9,12 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(cors());
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({
+  limit: '2mb',
+  verify: (req, res, buf) => {
+    req.rawBody = buf.toString('utf8');
+  }
+}));
 
 // ─── Production Security Headers ─────────────────────────────────────────────
 app.use((req, res, next) => {
@@ -779,18 +785,27 @@ app.post('/api/chat/:botId', chatLimiter, async (req, res) => {
   const owner = (db.users || []).find((u) => u.id === bot.ownerId);
   const ownerPlan = (owner?.plan || 'trial').toLowerCase();
 
-  // Enforce 30-day Free Trial on Starter/trial accounts (unlimited chats during trial)
+  // Enforce 30-day Free Trial OR 30-day Paid Plan expiry
   const FREE_TRIAL_DAYS = 30;
   const nowDate = new Date();
-  if ((ownerPlan === 'free' || ownerPlan === 'trial') && !req.body?.isDashboardTest && owner?.createdAt) {
-    const trialStart = new Date(owner.createdAt).getTime();
-    const trialEnds = trialStart + FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
-    if (Date.now() > trialEnds) {
-      return res.status(402).json({
-        error: 'Your 30-day free trial has ended. Please upgrade to LeatBot Pro (₹499/mo) to continue.',
-        trialEnded: true,
-        upgradeUrl: 'https://rzp.io/rzp/Jgx5HEEM'
-      });
+  if (!req.body?.isDashboardTest && owner) {
+    if ((ownerPlan === 'free' || ownerPlan === 'trial') && owner.createdAt) {
+      const trialEnds = new Date(owner.createdAt).getTime() + FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
+      if (Date.now() > trialEnds) {
+        return res.status(402).json({
+          error: 'Your 30-day free trial has ended. Please upgrade to LeatBot Pro (₹499/mo) to continue.',
+          trialEnded: true,
+          upgradeUrl: 'https://rzp.io/rzp/Jgx5HEEM'
+        });
+      }
+    } else if ((ownerPlan === 'pro' || ownerPlan === 'agency') && owner.planExpiresAt) {
+      if (Date.now() > new Date(owner.planExpiresAt).getTime()) {
+        return res.status(402).json({
+          error: 'Your monthly LeatBot plan has expired. Please renew to continue.',
+          planExpired: true,
+          upgradeUrl: ownerPlan === 'agency' ? 'https://rzp.io/rzp/tJL9cMD3' : 'https://rzp.io/rzp/Jgx5HEEM'
+        });
+      }
     }
   }
 
@@ -1033,6 +1048,47 @@ app.post('/api/queries/:id/promote', requireAuth, (req, res) => {
   query.lastReply = answer;
   writeDb(db);
   res.status(201).json({ ok: true, entry });
+});
+
+// ─── Razorpay Automatic Billing Webhook (30-Day Plan Auto-Activation) ────────
+app.post('/api/billing/razorpay/webhook', (req, res) => {
+  const secret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  const signature = req.get('x-razorpay-signature') || '';
+
+  // Verify HMAC-SHA256 signature whenever RAZORPAY_WEBHOOK_SECRET is configured
+  if (secret) {
+    const expected = crypto
+      .createHmac('sha256', secret)
+      .update(req.rawBody || JSON.stringify(req.body || {}))
+      .digest('hex');
+    if (!signature || expected.length !== signature.length ||
+        !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) {
+      return res.status(400).json({ error: 'Invalid webhook signature' });
+    }
+  }
+
+  const event = req.body?.event || '';
+  if (event === 'payment.captured' || event === 'payment_link.paid') {
+    const payment = req.body?.payload?.payment?.entity || {};
+    const email = String(payment.email || req.body?.payload?.payment_link?.entity?.customer?.email || '').trim().toLowerCase();
+    const amountPaise = Number(payment.amount || 0);
+
+    if (email) {
+      const db = readDb();
+      const user = (db.users || []).find((u) => u.email === email);
+      if (user) {
+        user.plan = amountPaise >= 150000 ? 'agency' : 'pro';
+        user.planExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+        user.lastPaymentId = payment.id || '';
+        writeDb(db);
+        console.log(`[Billing] Activated ${user.plan} for ${email} until ${user.planExpiresAt}`);
+      } else {
+        console.log(`[Billing] Payment received for ${email} (amount: ${amountPaise}) — no matching account yet`);
+      }
+    }
+  }
+
+  res.json({ ok: true });
 });
 
 // ─── Clean Page Routes ────────────────────────────────────────────────────────
