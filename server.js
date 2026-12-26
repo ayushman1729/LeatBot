@@ -165,41 +165,127 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: sanitizeUser(req.user) });
 });
 
-// ─── Settings (Protected) ─────────────────────────────────────────────────────
+// ─── Instant Lead Alert Helper (Telegram / Webhook) ─────────────────────────
+async function notifyNewLead(owner, bot, lead) {
+  if (!owner || !lead) return;
+  const text = [
+    `🔔 New Lead on ${bot.companyName || bot.name}!`,
+    `Name: ${lead.name || 'Visitor'}`,
+    lead.phone ? `Phone: ${lead.phone}` : '',
+    lead.email ? `Email: ${lead.email}` : '',
+    lead.lastMessage ? `Message: ${lead.lastMessage.slice(0, 220)}` : ''
+  ].filter(Boolean).join('\n');
+
+  // 1) Optional Telegram Bot alert (instant mobile notification, 100% free)
+  if (owner.telegramBotToken && owner.telegramChatId) {
+    try {
+      await fetch(`https://api.telegram.org/bot${encodeURIComponent(owner.telegramBotToken)}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: owner.telegramChatId, text })
+      });
+    } catch (err) {
+      console.error('[Alert] Telegram failed:', err.message);
+    }
+  }
+
+  // 2) Optional Webhook URL (Zapier / Slack / Discord / Make / custom)
+  if (owner.alertWebhookUrl && /^https?:\/\//i.test(owner.alertWebhookUrl)) {
+    try {
+      await fetch(owner.alertWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event: 'lead.created',
+          botId: bot.id,
+          botName: bot.companyName || bot.name,
+          lead,
+          text,
+          content: text // Discord webhook compatibility
+        })
+      });
+    } catch (err) {
+      console.error('[Alert] Webhook failed:', err.message);
+    }
+  }
+}
+
+function getEffectiveGeminiKey(db, owner) {
+  if (owner && typeof owner.geminiApiKey === 'string' && owner.geminiApiKey.trim()) {
+    return owner.geminiApiKey.trim();
+  }
+  if (db.settings && typeof db.settings.geminiApiKey === 'string' && db.settings.geminiApiKey.trim()) {
+    return db.settings.geminiApiKey.trim();
+  }
+  return (process.env.GEMINI_API_KEY || '').trim();
+}
+
+// ─── Settings (Per-User Isolated) ─────────────────────────────────────────────
 app.get('/api/settings', requireAuth, (req, res) => {
   const db = readDb();
-  const key = db.settings.geminiApiKey || '';
+  const user = db.users.find((u) => u.id === req.user.id) || req.user;
+  const userKey = (user.geminiApiKey || '').trim();
+  const fallbackKey = (db.settings?.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+  const key = userKey || fallbackKey;
   res.json({
-    agencyName: db.settings.agencyName || 'LeadBot AI',
-    currency: db.settings.currency || 'INR',
+    agencyName: user.agencyName || db.settings.agencyName || 'LeadBot AI',
+    currency: user.currency || db.settings.currency || 'INR',
     plan: db.settings.plan || 'Pro',
-    hasGeminiKey: Boolean(key || process.env.GEMINI_API_KEY),
-    geminiKeyPreview: key ? `${key.slice(0, 6)}••••${key.slice(-4)}` : ''
+    hasGeminiKey: Boolean(key),
+    isOwnKey: Boolean(userKey),
+    geminiKeyPreview: key ? `${key.slice(0, 6)}••••${key.slice(-4)}` : '',
+    alertWebhookUrl: user.alertWebhookUrl || '',
+    hasTelegram: Boolean(user.telegramBotToken && user.telegramChatId),
+    telegramChatId: user.telegramChatId || ''
   });
 });
 
 app.put('/api/settings', requireAuth, (req, res) => {
   const db = readDb();
-  const { agencyName, currency, geminiApiKey, clearGeminiKey } = req.body || {};
-  if (typeof agencyName === 'string') db.settings.agencyName = agencyName.trim() || 'LeadBot AI';
-  if (typeof currency === 'string' && ['INR', 'USD'].includes(currency)) db.settings.currency = currency;
+  const user = db.users.find((u) => u.id === req.user.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+
+  const {
+    agencyName, currency, geminiApiKey, clearGeminiKey,
+    alertWebhookUrl, telegramBotToken, telegramChatId, clearTelegram
+  } = req.body || {};
+
+  if (typeof agencyName === 'string') user.agencyName = agencyName.trim() || 'LeadBot AI';
+  if (typeof currency === 'string' && ['INR', 'USD'].includes(currency)) user.currency = currency;
+  if (typeof alertWebhookUrl === 'string') user.alertWebhookUrl = alertWebhookUrl.trim();
+
   if (clearGeminiKey) {
-    db.settings.geminiApiKey = '';
+    user.geminiApiKey = '';
   } else if (typeof geminiApiKey === 'string' && geminiApiKey.trim().length > 0) {
-    db.settings.geminiApiKey = geminiApiKey.trim();
+    user.geminiApiKey = geminiApiKey.trim();
   }
+
+  if (clearTelegram) {
+    user.telegramBotToken = '';
+    user.telegramChatId = '';
+  } else {
+    if (typeof telegramBotToken === 'string' && telegramBotToken.trim().length > 0) {
+      user.telegramBotToken = telegramBotToken.trim();
+    }
+    if (typeof telegramChatId === 'string') {
+      user.telegramChatId = telegramChatId.trim();
+    }
+  }
+
   writeDb(db);
   res.json({
     ok: true,
-    hasGeminiKey: Boolean(db.settings.geminiApiKey || process.env.GEMINI_API_KEY),
-    agencyName: db.settings.agencyName,
-    currency: db.settings.currency
+    hasGeminiKey: Boolean(getEffectiveGeminiKey(db, user)),
+    hasTelegram: Boolean(user.telegramBotToken && user.telegramChatId),
+    agencyName: user.agencyName || 'LeadBot AI',
+    currency: user.currency || 'INR'
   });
 });
 
 app.post('/api/settings/test-gemini', requireAuth, async (req, res) => {
   const db = readDb();
-  const apiKey = (req.body?.geminiApiKey || db.settings.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+  const user = db.users.find((u) => u.id === req.user.id) || req.user;
+  const apiKey = (req.body?.geminiApiKey || getEffectiveGeminiKey(db, user)).trim();
   if (!apiKey) {
     return res.status(400).json({ ok: false, error: 'No Gemini API key configured yet.' });
   }
@@ -223,6 +309,20 @@ app.post('/api/settings/test-gemini', requireAuth, async (req, res) => {
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message || 'Could not reach Gemini API.' });
   }
+});
+
+app.post('/api/settings/test-alert', requireAuth, async (req, res) => {
+  const db = readDb();
+  const user = db.users.find((u) => u.id === req.user.id) || req.user;
+  if (!user.alertWebhookUrl && !(user.telegramBotToken && user.telegramChatId)) {
+    return res.status(400).json({ ok: false, error: 'Save a Telegram Bot Token + Chat ID or Webhook URL first.' });
+  }
+  await notifyNewLead(
+    user,
+    { id: 'test', companyName: 'LeadBot Test Alert' },
+    { name: 'Test Customer', phone: '9876543210', email: 'test@example.com', lastMessage: 'This is a test notification from LeadBot AI.' }
+  );
+  res.json({ ok: true, message: 'Test alert sent!' });
 });
 
 // ─── Dashboard Stats (Scoped to Logged-in User) ───────────────────────────────
@@ -388,6 +488,86 @@ app.delete('/api/bots/:id/knowledge/:kbId', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+// ─── Bulk Knowledge Import (CSV / JSON / TXT / MD) ───────────────────────────
+function parseSimpleCsvLine(line) {
+  const out = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+    else if (ch === '"') { inQuotes = !inQuotes; }
+    else if (ch === ',' && !inQuotes) { out.push(cur.trim()); cur = ''; }
+    else { cur += ch; }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+app.post('/api/bots/:id/knowledge/import', requireAuth, (req, res) => {
+  const db = readDb();
+  const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
+  if (error) return res.status(status).json({ error });
+
+  const filename = String(req.body?.filename || 'upload.txt').trim();
+  const content = String(req.body?.content || '').trim();
+  if (!content) return res.status(400).json({ error: 'File content is empty.' });
+
+  const lowerName = filename.toLowerCase();
+  const now = new Date().toISOString();
+  const added = [];
+
+  if (lowerName.endsWith('.json')) {
+    let parsed;
+    try { parsed = JSON.parse(content); } catch { return res.status(400).json({ error: 'Invalid JSON file.' }); }
+    const arr = Array.isArray(parsed) ? parsed : [parsed];
+    for (const item of arr.slice(0, 100)) {
+      const q = String(item.question || item.title || '').trim();
+      const a = String(item.answer || item.content || item.text || '').trim();
+      if (a) {
+        added.push({ id: genId('kb'), type: q ? 'faq' : 'text', title: (q || filename).slice(0, 120), question: q, answer: a, source: filename, createdAt: now });
+      }
+    }
+  } else if (lowerName.endsWith('.csv')) {
+    const lines = content.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    lines.forEach((line, idx) => {
+      const cols = parseSimpleCsvLine(line);
+      if (cols.length < 2) return;
+      if (idx === 0 && /question|title/i.test(cols[0]) && /answer|content/i.test(cols[1])) return;
+      const q = cols[0];
+      const a = cols.slice(1).join(', ').trim();
+      if (q && a) {
+        added.push({ id: genId('kb'), type: 'faq', title: q.slice(0, 120), question: q, answer: a, source: filename, createdAt: now });
+      }
+    });
+  } else {
+    // Plain TXT / MD — split into clean ~800-char chunks
+    const blocks = content.split(/\n{2,}/).map((b) => b.trim()).filter((b) => b.length > 10);
+    let cur = '';
+    let idx = 1;
+    for (const block of blocks) {
+      if ((cur + '\n\n' + block).length > 850 && cur.length > 60) {
+        added.push({ id: genId('kb'), type: 'text', title: `${filename} — Part ${idx++}`, question: '', answer: cur.trim(), source: filename, createdAt: now });
+        cur = block;
+      } else {
+        cur = cur ? `${cur}\n\n${block}` : block;
+      }
+    }
+    if (cur.trim().length > 10) {
+      added.push({ id: genId('kb'), type: 'text', title: `${filename} — Part ${idx}`, question: '', answer: cur.trim(), source: filename, createdAt: now });
+    }
+  }
+
+  if (added.length === 0) {
+    return res.status(400).json({ error: 'Could not extract any entries from that file.' });
+  }
+
+  bot.knowledge = [...added.slice(0, 100), ...(bot.knowledge || [])];
+  bot.updatedAt = now;
+  writeDb(db);
+  res.status(201).json({ ok: true, addedCount: Math.min(100, added.length), filename });
+});
+
 app.post('/api/bots/:id/crawl', requireAuth, async (req, res) => {
   const db = readDb();
   const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
@@ -543,11 +723,12 @@ app.post('/api/chat/:botId', async (req, res) => {
 
   conv.messages.push({ role: 'user', text: message, ts: now });
 
+  const owner = (db.users || []).find((u) => u.id === bot.ownerId);
   const result = await generateReply({
     bot,
     message,
     history: conv.messages.slice(-8),
-    geminiApiKey: db.settings?.geminiApiKey || ''
+    geminiApiKey: getEffectiveGeminiKey(db, owner)
   });
 
   conv.messages.push({ role: 'assistant', text: result.reply, ts: new Date().toISOString() });
@@ -589,6 +770,8 @@ app.post('/api/chat/:botId', async (req, res) => {
         createdAt: now
       };
       db.leads.unshift(capturedLead);
+      // Fire instant mobile/webhook alert without blocking chat response
+      notifyNewLead(owner, bot, capturedLead).catch(() => {});
     }
   } else {
     // Link existing pre-chat lead to this conversation if present

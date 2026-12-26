@@ -397,6 +397,20 @@
       </div>
 
       <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Upload Knowledge File (.csv, .txt, .md, .json)</h2>
+            <p class="hint">Bulk-import price lists, catalogs, or FAQs — works even for React/JS websites where crawling misses data.</p>
+          </div>
+        </div>
+        <form id="import-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input id="import-file" type="file" accept=".csv,.txt,.md,.json" required style="font-size:13px;" />
+          <button class="btn btn-dark btn-sm" type="submit" id="import-btn">Import file</button>
+        </form>
+        <div id="import-status" style="margin-top:8px;font-size:13px;color:var(--muted);"></div>
+      </div>
+
+      <div class="panel">
         <div class="panel-head"><div><h2>Knowledge entries (<span id="kb-count">0</span>)</h2><p class="hint">Content your bot searches before replying.</p></div></div>
         <div id="kb-list"></div>
       </div>
@@ -505,9 +519,19 @@
             <label>Gemini API key <span id="gemini-status" style="color:var(--accent);font-weight:500;"></span></label>
             <input id="set-gemini" type="password" placeholder="AIza... (optional)" />
           </div>
+          <div style="margin:20px 0 14px;padding-top:16px;border-top:1px solid var(--border);">
+            <h3 style="font-size:14.5px;margin-bottom:4px;">Instant Lead Alerts (Telegram / Webhook)</h3>
+            <p class="hint" style="margin-bottom:12px;">Get notified on your phone the second a visitor leaves their phone or email.</p>
+            <div class="grid-2">
+              <div class="field"><label>Telegram Bot Token (optional)</label><input id="set-tg-token" type="password" placeholder="123456:ABC-DEF..." /></div>
+              <div class="field"><label>Telegram Chat ID <span id="tg-status" style="color:var(--accent);font-weight:500;"></span></label><input id="set-tg-chat" placeholder="e.g. 987654321" /></div>
+            </div>
+            <div class="field"><label>Alert Webhook URL (Discord / Slack / Zapier / Make — optional)</label><input id="set-webhook" type="url" placeholder="https://hooks.example.com/..." /></div>
+          </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-dark" type="submit">Save settings</button>
             <button class="btn btn-accent" type="button" id="btn-test-gemini">Test API key</button>
+            <button class="btn btn-outline" type="button" id="btn-test-alert">Test lead alert</button>
             <button class="btn btn-outline" type="button" id="btn-clear-gemini">Remove API key</button>
           </div>
           <div id="gemini-test-result" style="margin-top:10px;font-size:13px;"></div>
@@ -846,7 +870,10 @@
       const s = await apiFetch('/api/settings').then((r) => r.json());
       document.getElementById('set-agency').value = s.agencyName || 'LeadBot';
       document.getElementById('set-currency').value = s.currency || 'INR';
-      document.getElementById('gemini-status').textContent = s.hasGeminiKey ? `(Connected: ${s.geminiKeyPreview || 'env'})` : '(Using local matcher)';
+      document.getElementById('gemini-status').textContent = s.hasGeminiKey ? `(Connected: ${s.geminiKeyPreview || 'env'}${s.isOwnKey ? ' · Private' : ' · Server'})` : '(Using local matcher)';
+      document.getElementById('set-webhook').value = s.alertWebhookUrl || '';
+      document.getElementById('set-tg-chat').value = s.telegramChatId || '';
+      document.getElementById('tg-status').textContent = s.hasTelegram ? '(Connected ✓)' : '';
     }
 
     document.getElementById('global-bot-select').addEventListener('change', (e) => selectBot(e.target.value));
@@ -949,6 +976,39 @@
       }
     });
 
+    document.getElementById('import-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const bot = getActiveBot();
+      const fileInput = document.getElementById('import-file');
+      const status = document.getElementById('import-status');
+      const btn = document.getElementById('import-btn');
+      if (!bot || !fileInput.files?.[0]) return;
+      const file = fileInput.files[0];
+      btn.disabled = true;
+      status.style.color = '#6b7280';
+      status.textContent = `Importing ${file.name}...`;
+      try {
+        const content = await file.text();
+        const res = await apiFetch(`/api/bots/${bot.id}/knowledge/import`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name, content })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          status.style.color = '#dc2626';
+          status.textContent = data.error || 'Import failed.';
+        } else {
+          status.style.color = '#0f766e';
+          status.textContent = `Imported ${data.addedCount} entries from ${data.filename}.`;
+          toast(`Imported ${data.addedCount} entries!`);
+          fileInput.value = '';
+          await loadBots();
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     document.getElementById('kb-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const bot = getActiveBot();
@@ -996,12 +1056,31 @@
       const body = {
         agencyName: document.getElementById('set-agency').value,
         currency: document.getElementById('set-currency').value,
-        geminiApiKey: document.getElementById('set-gemini').value
+        geminiApiKey: document.getElementById('set-gemini').value,
+        alertWebhookUrl: document.getElementById('set-webhook').value,
+        telegramBotToken: document.getElementById('set-tg-token').value,
+        telegramChatId: document.getElementById('set-tg-chat').value
       };
       await apiFetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       document.getElementById('set-gemini').value = '';
+      document.getElementById('set-tg-token').value = '';
       toast('Settings saved');
       loadSettings();
+    });
+
+    document.getElementById('btn-test-alert').addEventListener('click', async () => {
+      const out = document.getElementById('gemini-test-result');
+      out.style.color = '#6b7280';
+      out.textContent = 'Sending test lead alert...';
+      const res = await apiFetch('/api/settings/test-alert', { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) {
+        out.style.color = '#0f766e';
+        out.textContent = '✓ ' + data.message;
+      } else {
+        out.style.color = '#dc2626';
+        out.textContent = '✗ ' + (data.error || 'Alert failed');
+      }
     });
 
     document.getElementById('btn-test-gemini').addEventListener('click', async () => {
