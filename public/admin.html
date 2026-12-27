@@ -142,7 +142,7 @@
       const tbody = document.getElementById('users-tbody');
       if (!tbody) return;
       if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="empty">No matching users found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">No matching users found.</td></tr>';
         return;
       }
 
@@ -151,11 +151,14 @@
           ? u.bots.map((b) => `<span class="bot-chip" title="${esc(b.websiteUrl)}">${esc(b.name)} (${b.messages})</span>`).join('')
           : '<span class="muted">No bots yet</span>';
         const pillClass = u.plan === 'agency' ? 'pill-agency' : (u.plan === 'pro' ? 'pill-pro' : 'pill-trial');
+        const statusBadge = u.suspended
+          ? '<span class="pill" style="background:#fee2e2;color:#b91c1c;margin-left:6px;">Paused</span>'
+          : '<span class="pill" style="background:#ecfdf5;color:#047857;margin-left:6px;">Active</span>';
         const expiry = u.plan !== 'trial' && u.planExpiresAt ? `<div class="muted">Expires ${fmtDate(u.planExpiresAt)}</div>` : '';
         return `
-          <tr>
+          <tr style="${u.suspended ? 'background:#fefafa;' : ''}">
             <td>
-              <strong>${esc(u.name || 'Unnamed')}</strong>
+              <strong>${esc(u.name || 'Unnamed')}</strong>${statusBadge}
               <div class="muted mono">${esc(u.email)}</div>
               <div class="muted">${u.alertEmailVerified ? 'Email verified' : 'Email unverified'} ${u.hasOwnGeminiKey ? '· Own Gemini key' : ''}</div>
             </td>
@@ -175,9 +178,48 @@
             <td class="mono">${u.totalChats} chats<div class="muted">${u.totalMessages} msgs</div></td>
             <td class="mono">${u.leadsCount}</td>
             <td class="muted">${fmtDate(u.createdAt)}</td>
+            <td>
+              <div style="display:flex;flex-direction:column;gap:6px;min-width:96px;">
+                <button class="btn" style="padding:5px 10px;font-size:12px;justify-content:center;" onclick="toggleSuspend('${esc(u.id)}', ${!u.suspended}, '${esc(u.email)}')">
+                  ${u.suspended ? 'Resume' : 'Pause'}
+                </button>
+                <button class="btn" style="padding:5px 10px;font-size:12px;justify-content:center;color:#b91c1c;border-color:#fecaca;" onclick="deleteUser('${esc(u.id)}', '${esc(u.email)}')">
+                  Delete
+                </button>
+              </div>
+            </td>
           </tr>
         `;
       }).join('');
+    }
+
+    async function toggleSuspend(userId, shouldSuspend, email) {
+      let reason = '';
+      if (shouldSuspend) {
+        reason = prompt(`Pause reason shown to ${email}:`, 'Your account has been paused due to usage limits. Please upgrade or contact support.');
+        if (reason === null) return;
+      }
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ suspended: shouldSuspend, reason })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return toast(data.error || 'Failed to update status');
+      toast(`${email} ${shouldSuspend ? 'paused' : 'resumed'}`);
+      loadAdmin();
+    }
+
+    async function deleteUser(userId, email) {
+      if (!confirm(`Permanently DELETE ${email} and all their bots, leads, and chats? This cannot be undone.`)) return;
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return toast(data.error || 'Failed to delete user');
+      toast(`Deleted ${data.deletedEmail}`);
+      loadAdmin();
     }
 
     async function updatePlan(userId) {
@@ -238,6 +280,7 @@
                   <th>Usage</th>
                   <th>Leads</th>
                   <th>Joined</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody id="users-tbody"></tbody>

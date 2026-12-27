@@ -175,6 +175,12 @@ function requireAuth(req, res, next) {
   if (!user) {
     return res.status(401).json({ error: 'User account not found.' });
   }
+  if (user.suspended && !req.originalUrl.startsWith('/api/auth/logout')) {
+    return res.status(403).json({
+      error: user.suspendReason || 'Your account has been paused due to usage limits or policy review. Please contact support.',
+      suspended: true
+    });
+  }
   req.user = user;
   req.sessionToken = token;
   next();
@@ -1123,6 +1129,12 @@ app.post('/api/chat/:botId', chatLimiter, async (req, res) => {
   const FREE_TRIAL_MAX_MESSAGES = 500;
   const nowDate = new Date();
   if (!req.body?.isDashboardTest && owner) {
+    if (owner.suspended) {
+      return res.status(403).json({
+        error: owner.suspendReason || 'This chatbot is currently paused because the account limit was reached. Please upgrade or contact support.',
+        suspended: true
+      });
+    }
     if (ownerPlan === 'free' || ownerPlan === 'trial') {
       if (owner.createdAt) {
         const trialEnds = new Date(owner.createdAt).getTime() + FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
@@ -1488,7 +1500,9 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
       totalMessages,
       leadsCount: userLeads.length,
       hasOwnGeminiKey: Boolean((u.geminiApiKey || '').trim()),
-      alertEmailVerified: Boolean(u.alertEmailVerified)
+      alertEmailVerified: Boolean(u.alertEmailVerified),
+      suspended: Boolean(u.suspended),
+      suspendReason: u.suspendReason || ''
     };
   });
 
@@ -1498,6 +1512,7 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
     summary: {
       totalUsers: users.length,
       paidUsers: users.filter((u) => u.plan === 'pro' || u.plan === 'agency').length,
+      suspendedUsers: users.filter((u) => u.suspended).length,
       totalBots: bots.length,
       totalMessages: users.reduce((s, u) => s + u.totalMessages, 0),
       totalLeads: leads.length
@@ -1521,6 +1536,43 @@ app.put('/api/admin/users/:id/plan', requireAdmin, (req, res) => {
     : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   writeDb(db);
   res.json({ ok: true, id: user.id, email: user.email, plan: user.plan, planExpiresAt: user.planExpiresAt });
+});
+
+app.put('/api/admin/users/:id/status', requireAdmin, (req, res) => {
+  const db = readDb();
+  const user = (db.users || []).find((u) => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  if (isAdminUser(user)) {
+    return res.status(400).json({ error: 'Cannot pause an admin account.' });
+  }
+  user.suspended = Boolean(req.body?.suspended);
+  user.suspendReason = user.suspended
+    ? (String(req.body?.reason || '').trim() || 'Your account has been paused due to usage limits. Please upgrade or contact support.')
+    : '';
+  if (user.suspended) {
+    // Log out active sessions for immediate effect
+    db.sessions = (db.sessions || []).filter((s) => s.userId !== user.id);
+  }
+  writeDb(db);
+  res.json({ ok: true, id: user.id, email: user.email, suspended: user.suspended });
+});
+
+app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
+  const db = readDb();
+  const user = (db.users || []).find((u) => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  if (isAdminUser(user)) {
+    return res.status(400).json({ error: 'Cannot delete an admin account.' });
+  }
+  const botIds = new Set((db.bots || []).filter((b) => b.ownerId === user.id).map((b) => b.id));
+  db.users = (db.users || []).filter((u) => u.id !== user.id);
+  db.sessions = (db.sessions || []).filter((s) => s.userId !== user.id);
+  db.bots = (db.bots || []).filter((b) => b.ownerId !== user.id);
+  db.leads = (db.leads || []).filter((l) => !botIds.has(l.botId));
+  db.conversations = (db.conversations || []).filter((c) => !botIds.has(c.botId));
+  db.queries = (db.queries || []).filter((q) => !botIds.has(q.botId));
+  writeDb(db);
+  res.json({ ok: true, deletedEmail: user.email, deletedBots: botIds.size });
 });
 
 app.get('/login', (req, res) => {
