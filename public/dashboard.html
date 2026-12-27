@@ -292,6 +292,11 @@
   </aside>
 
   <main>
+    <div id="plan-banner" style="display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:#fff;font-size:13px;">
+      <span id="plan-banner-text"></span>
+      <a id="plan-banner-cta" href="https://rzp.io/rzp/Jgx5HEEM" target="_blank" rel="noopener" class="btn btn-accent btn-sm" style="display:none;">Upgrade Pro · ₹499/mo</a>
+    </div>
+
     <div class="topbar">
       <div>
         <h1 id="page-title">Overview</h1>
@@ -955,6 +960,44 @@
       const s = await apiFetch('/api/settings').then((r) => r.json());
       const adminLink = document.getElementById('admin-panel-link');
       if (adminLink) adminLink.style.display = s.isAdmin ? 'inline-flex' : 'none';
+      const banner = document.getElementById('plan-banner');
+      const bText = document.getElementById('plan-banner-text');
+      const bCta = document.getElementById('plan-banner-cta');
+      if (banner && bText && bCta) {
+        const p = (s.plan || 'trial').toLowerCase();
+        const expiryStr = s.planExpiresAt
+          ? ` · Renews ${new Date(s.planExpiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`
+          : '';
+        banner.style.display = 'flex';
+        if (p === 'agency') {
+          banner.style.background = '#111318';
+          banner.style.color = '#ffffff';
+          banner.style.borderColor = '#111318';
+          bText.innerHTML = `<strong>You have an Agency plan</strong> · Unlimited website bots${expiryStr}`;
+          bCta.style.display = 'none';
+        } else if (p === 'pro') {
+          banner.style.background = '#e6f4f1';
+          banner.style.color = '#0f766e';
+          banner.style.borderColor = '#b8e0d8';
+          bText.innerHTML = `<strong>You have a Pro plan</strong> · Up to 2 website bots${expiryStr}`;
+          bCta.textContent = 'Upgrade Agency · ₹1,999/mo';
+          bCta.href = 'https://rzp.io/rzp/tJL9cMD3';
+          bCta.style.display = 'inline-flex';
+        } else {
+          let daysLeft = '';
+          if (s.createdAt) {
+            const left = Math.max(0, Math.ceil((new Date(s.createdAt).getTime() + 30 * 24 * 60 * 60 * 1000 - Date.now()) / (24 * 60 * 60 * 1000)));
+            daysLeft = ` · ${left} day${left === 1 ? '' : 's'} left`;
+          }
+          banner.style.background = '#fffbeb';
+          banner.style.color = '#92400e';
+          banner.style.borderColor = '#fde68a';
+          bText.innerHTML = `<strong>You are using the Free plan</strong> · 1 bot max · up to 500 messages${daysLeft}`;
+          bCta.textContent = 'Upgrade Pro · ₹499/mo';
+          bCta.href = 'https://rzp.io/rzp/Jgx5HEEM';
+          bCta.style.display = 'inline-flex';
+        }
+      }
       document.getElementById('set-agency').value = s.agencyName || 'LeatBot';
       document.getElementById('set-currency').value = s.currency || 'INR';
       document.getElementById('gemini-status').textContent = s.hasGeminiKey ? `(Connected: ${s.geminiKeyPreview || 'env'}${s.isOwnKey ? ' · Private' : ' · Server'})` : '(Using local matcher)';
