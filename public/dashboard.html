@@ -279,6 +279,7 @@
       <label style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:0.05em;">Active Bot</label>
       <select class="bot-picker" id="global-bot-select"></select>
       <a href="/demo" target="_blank" class="btn btn-outline btn-sm" id="preview-link">Live client preview ↗</a>
+      <a href="/admin" id="admin-panel-link" class="btn btn-dark btn-sm" style="display:none;">Admin Panel</a>
       <a href="https://rzp.io/rzp/Jgx5HEEM" target="_blank" rel="noopener" class="btn btn-accent btn-sm">Upgrade Pro · ₹499/mo</a>
       <div style="margin-top:8px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <div style="min-width:0;">
@@ -952,6 +953,8 @@
 
     async function loadSettings() {
       const s = await apiFetch('/api/settings').then((r) => r.json());
+      const adminLink = document.getElementById('admin-panel-link');
+      if (adminLink) adminLink.style.display = s.isAdmin ? 'inline-flex' : 'none';
       document.getElementById('set-agency').value = s.agencyName || 'LeatBot';
       document.getElementById('set-currency').value = s.currency || 'INR';
       document.getElementById('gemini-status').textContent = s.hasGeminiKey ? `(Connected: ${s.geminiKeyPreview || 'env'}${s.isOwnKey ? ' · Private' : ' · Server'})` : '(Using local matcher)';
@@ -976,7 +979,24 @@
     bindColorSync('nb-color', 'nb-color-hex');
 
     document.getElementById('global-bot-select').addEventListener('change', (e) => selectBot(e.target.value));
-    document.getElementById('btn-new-bot').addEventListener('click', () => openModal('new-bot-modal'));
+    document.getElementById('btn-new-bot').addEventListener('click', async () => {
+      try {
+        const s = await apiFetch('/api/settings').then((r) => r.json());
+        const plan = (s.plan || 'trial').toLowerCase();
+        const maxBots = plan === 'agency' ? Infinity : (plan === 'pro' ? 2 : 1);
+        if (bots.length >= maxBots) {
+          const msg = plan === 'pro'
+            ? 'Your Pro plan allows up to 2 website bots. Upgrade to Agency (₹1,999/mo) for unlimited bots.'
+            : 'You are on the Free Trial plan (1 website bot limit). Upgrade to Pro (₹499/mo) to add a second bot.';
+          const upgradeUrl = plan === 'pro' ? 'https://rzp.io/rzp/tJL9cMD3' : 'https://rzp.io/rzp/Jgx5HEEM';
+          if (confirm(msg + '\n\nOpen upgrade page now?')) {
+            window.open(upgradeUrl, '_blank', 'noopener');
+          }
+          return;
+        }
+      } catch {}
+      openModal('new-bot-modal');
+    });
     document.getElementById('overview-copy-embed').addEventListener('click', () => {
       navigator.clipboard.writeText(document.getElementById('overview-embed').textContent);
       toast('Embed code copied');
@@ -999,15 +1019,22 @@
         welcomeMessage: document.getElementById('nb-welcome').value
       };
       const res = await apiFetch('/api/bots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const created = await res.json();
-        activeBotId = created.id;
+        activeBotId = data.id;
         closeModal('new-bot-modal');
         e.target.reset();
         toast('New bot created');
         await loadBots();
         await loadStats();
         switchTab('knowledge');
+      } else {
+        toast(data.error || 'Could not create bot.');
+        if (data.limitReached && data.upgradeUrl) {
+          if (confirm(data.error + '\n\nOpen upgrade page now?')) {
+            window.open(data.upgradeUrl, '_blank', 'noopener');
+          }
+        }
       }
     });
 
@@ -1027,7 +1054,9 @@
         starterQuestions: document.getElementById('eb-starters').value.split(',').map((s) => s.trim()).filter(Boolean)
       };
       const res = await apiFetch(`/api/bots/${bot.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) { toast('Bot settings saved'); await loadBots(); }
+      else { toast(data.error || 'Could not save bot settings.'); }
     });
 
     document.getElementById('btn-delete-bot').addEventListener('click', async () => {

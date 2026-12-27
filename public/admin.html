@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel — LeatBot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f6f6f3;
+      --surface: #ffffff;
+      --border: #e4e4de;
+      --ink: #111318;
+      --ink-2: #525866;
+      --accent: #0f766e;
+      --danger: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 18px 60px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+    .badge {
+      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+      padding: 3px 8px; border-radius: 999px; background: #111318; color: #fff;
+    }
+    .actions { display: flex; gap: 8px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+      font: 500 13px 'DM Sans', sans-serif; text-decoration: none; cursor: pointer;
+    }
+    .btn:hover { background: #efefe9; }
+    .btn-dark { background: #111318; color: #fff; border-color: #111318; }
+    .btn-dark:hover { background: #262930; }
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px;
+    }
+    .stat {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    }
+    .stat .label { font-size: 12px; color: var(--ink-2); margin-bottom: 6px; }
+    .stat .val { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+    .panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+    }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 16px 18px; border-bottom: 1px solid var(--border);
+    }
+    .panel-head h2 { margin: 0; font-size: 15px; }
+    input[type="search"], select {
+      border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
+      font: 400 13px 'DM Sans', sans-serif; background: #fff; color: var(--ink);
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 780px; }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); background: #fafaf7; }
+    tr:last-child td { border-bottom: none; }
+    .mono { font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+    .muted { color: var(--ink-2); font-size: 12px; }
+    .pill {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    }
+    .pill-trial { background: #f0f0ec; color: #434956; }
+    .pill-pro { background: #e6f4f1; color: #0f766e; }
+    .pill-agency { background: #111318; color: #fff; }
+    .bot-chip {
+      display: inline-block; margin: 2px 4px 2px 0; padding: 2px 7px; border-radius: 6px;
+      background: #f6f6f3; border: 1px solid var(--border); font-size: 11px;
+    }
+    .empty { padding: 48px 20px; text-align: center; color: var(--ink-2); }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: #111318; color: #fff;
+      padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none;
+      transition: opacity .2s ease;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <span>LeatBot</span>
+        <span class="badge">Admin</span>
+      </div>
+      <div class="actions">
+        <a href="/dashboard" class="btn">← Back to Dashboard</a>
+        <button class="btn" id="refresh-btn">Refresh</button>
+      </div>
+    </header>
+
+    <div id="content">
+      <div class="empty">Loading admin overview...</div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const token = localStorage.getItem('leadbot_token') || localStorage.getItem('leatbot_token') || '';
+    let allUsers = [];
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    function renderUsers(filterText = '') {
+      const q = filterText.trim().toLowerCase();
+      const rows = allUsers.filter((u) => {
+        if (!q) return true;
+        return (u.name || '').toLowerCase().includes(q)
+          || (u.email || '').toLowerCase().includes(q)
+          || (u.plan || '').toLowerCase().includes(q)
+          || (u.bots || []).some((b) => (b.name || '').toLowerCase().includes(q) || (b.websiteUrl || '').toLowerCase().includes(q));
+      });
+
+      const tbody = document.getElementById('users-tbody');
+      if (!tbody) return;
+      if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty">No matching users found.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map((u) => {
+        const botsHtml = (u.bots || []).length
+          ? u.bots.map((b) => `<span class="bot-chip" title="${esc(b.websiteUrl)}">${esc(b.name)} (${b.messages})</span>`).join('')
+          : '<span class="muted">No bots yet</span>';
+        const pillClass = u.plan === 'agency' ? 'pill-agency' : (u.plan === 'pro' ? 'pill-pro' : 'pill-trial');
+        const expiry = u.plan !== 'trial' && u.planExpiresAt ? `<div class="muted">Expires ${fmtDate(u.planExpiresAt)}</div>` : '';
+        return `
+          <tr>
+            <td>
+              <strong>${esc(u.name || 'Unnamed')}</strong>
+              <div class="muted mono">${esc(u.email)}</div>
+              <div class="muted">${u.alertEmailVerified ? 'Email verified' : 'Email unverified'} ${u.hasOwnGeminiKey ? '· Own Gemini key' : ''}</div>
+            </td>
+            <td>
+              <span class="pill ${pillClass}">${esc(u.plan)}</span>
+              ${expiry}
+              <div style="margin-top:6px;display:flex;gap:6px;align-items:center;">
+                <select id="plan-${esc(u.id)}">
+                  <option value="trial" ${u.plan === 'trial' ? 'selected' : ''}>trial</option>
+                  <option value="pro" ${u.plan === 'pro' ? 'selected' : ''}>pro (₹499)</option>
+                  <option value="agency" ${u.plan === 'agency' ? 'selected' : ''}>agency (₹1,999)</option>
+                </select>
+                <button class="btn btn-dark" style="padding:5px 10px;font-size:12px;" onclick="updatePlan('${esc(u.id)}')">Save</button>
+              </div>
+            </td>
+            <td>${u.botCount}<div>${botsHtml}</div></td>
+            <td class="mono">${u.totalChats} chats<div class="muted">${u.totalMessages} msgs</div></td>
+            <td class="mono">${u.leadsCount}</td>
+            <td class="muted">${fmtDate(u.createdAt)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function updatePlan(userId) {
+      const sel = document.getElementById(`plan-${userId}`);
+      if (!sel) return;
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/plan`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ plan: sel.value })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return toast(data.error || 'Failed to update plan');
+      toast(`Updated ${data.email} to ${data.plan}`);
+      loadAdmin();
+    }
+
+    async function loadAdmin() {
+      const root = document.getElementById('content');
+      if (!token) {
+        root.innerHTML = `<div class="panel empty">Please <a href="/login">log in</a> with your admin account first.</div>`;
+        return;
+      }
+      const res = await fetch('/api/admin/overview', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.status === 401) {
+        root.innerHTML = `<div class="panel empty">Session expired. Please <a href="/login">log in</a> again.</div>`;
+        return;
+      }
+      if (res.status === 403) {
+        root.innerHTML = `<div class="panel empty" style="color:var(--danger);"><strong>Access Denied</strong><p>This admin page is restricted to the platform owner account only.</p></div>`;
+        return;
+      }
+      const data = await res.json();
+      allUsers = data.users || [];
+      const s = data.summary || {};
+
+      root.innerHTML = `
+        <div class="stats">
+          <div class="stat"><div class="label">Total Users</div><div class="val">${s.totalUsers ?? 0}</div></div>
+          <div class="stat"><div class="label">Paid Users</div><div class="val">${s.paidUsers ?? 0}</div></div>
+          <div class="stat"><div class="label">Total Bots</div><div class="val">${s.totalBots ?? 0}</div></div>
+          <div class="stat"><div class="label">Total Messages</div><div class="val">${s.totalMessages ?? 0}</div></div>
+          <div class="stat"><div class="label">Total Leads</div><div class="val">${s.totalLeads ?? 0}</div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>All Accounts (${allUsers.length})</h2>
+            <input type="search" id="admin-search" placeholder="Search name, email, bot, domain..." style="min-width:240px;" />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Plan</th>
+                  <th>Bots</th>
+                  <th>Usage</th>
+                  <th>Leads</th>
+                  <th>Joined</th>
+                </tr>
+              </thead>
+              <tbody id="users-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      document.getElementById('admin-search').addEventListener('input', (e) => renderUsers(e.target.value));
+      renderUsers();
+    }
+
+    document.getElementById('refresh-btn').addEventListener('click', loadAdmin);
+    loadAdmin();
+  </script>
+</body>
+</html>

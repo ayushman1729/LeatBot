@@ -19,6 +19,7 @@ app.use(express.json({
 // ─── Production Security Headers ─────────────────────────────────────────────
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-XSS-Protection', '1; mode=block');
   next();
@@ -85,6 +86,33 @@ function normalizeDomainList(raw) {
         .replace(/^www\./, ''))
       .filter(Boolean)
   ));
+}
+
+function normalizeCompanyKey(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function normalizeWebsiteDomain(raw) {
+  const list = normalizeDomainList(raw);
+  return list[0] || '';
+}
+
+function findDuplicateBotConflict(db, { userId, excludeBotId, companyName, name, websiteUrl }) {
+  const targetCompany = normalizeCompanyKey(companyName || name);
+  const targetDomain = normalizeWebsiteDomain(websiteUrl);
+
+  return (db.bots || []).find((b) => {
+    if (b.id === excludeBotId) return false;
+    // Block reusing the same company name or website domain across different accounts
+    if (b.ownerId === userId) return false;
+    const existingCompany = normalizeCompanyKey(b.companyName || b.name);
+    const existingDomain = normalizeWebsiteDomain(b.websiteUrl);
+    if (targetDomain && existingDomain && targetDomain === existingDomain) return true;
+    if (targetCompany.length >= 3 && existingCompany && targetCompany === existingCompany) return true;
+    return false;
+  });
 }
 
 function extractRequestHost(req) {
@@ -482,16 +510,23 @@ app.get('/api/settings', requireAuth, (req, res) => {
   const userKey = (user.geminiApiKey || '').trim();
   const fallbackKey = (db.settings?.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
   const key = userKey || fallbackKey;
+  const userPlan = (user.plan || 'trial').toLowerCase();
+  const maxBots = userPlan === 'agency' ? null : (userPlan === 'pro' ? 2 : 1);
   res.json({
     agencyName: user.agencyName || db.settings.agencyName || 'LeatBot AI',
     currency: user.currency || db.settings.currency || 'INR',
-    plan: db.settings.plan || 'Pro',
+    plan: userPlan,
+    maxBots,
+    isAdmin: isAdminUser(user),
+    planExpiresAt: user.planExpiresAt || null,
+    createdAt: user.createdAt || null,
     hasGeminiKey: Boolean(key),
     isOwnKey: Boolean(userKey),
     geminiKeyPreview: key ? `${key.slice(0, 6)}••••${key.slice(-4)}` : '',
     alertWebhookUrl: user.alertWebhookUrl || '',
     alertEmail: user.alertEmail || user.email || '',
     alertEmailVerified: Boolean(user.alertEmailVerified),
+    hasEmailProvider: hasEmailProvider(),
     hasResendKey: Boolean(user.resendApiKey || process.env.RESEND_API_KEY),
     hasTelegram: Boolean(user.telegramBotToken && user.telegramChatId),
     telegramChatId: user.telegramChatId || ''
@@ -710,21 +745,36 @@ app.post('/api/bots', requireAuth, (req, res) => {
     return res.status(400).json({ error: 'Bot name is required' });
   }
 
-  // Enforce per-plan bot limits matching pricing page (Free Trial: 1, Pro: 5, Agency: unlimited)
+  // Enforce per-plan bot limits matching pricing page (Free Trial: 1, Pro: 2, Agency: unlimited)
   const owner = (db.users || []).find((u) => u.id === req.user.id);
   const ownerPlan = (owner?.plan || 'trial').toLowerCase();
   const existingCount = (db.bots || []).filter((b) => b.ownerId === req.user.id).length;
-  const maxBots = ownerPlan === 'agency' ? Infinity : (ownerPlan === 'pro' ? 5 : 1);
+  const maxBots = ownerPlan === 'agency' ? Infinity : (ownerPlan === 'pro' ? 2 : 1);
 
   if (existingCount >= maxBots) {
     const upgradeUrl = ownerPlan === 'pro' ? 'https://rzp.io/rzp/tJL9cMD3' : 'https://rzp.io/rzp/Jgx5HEEM';
-    const nextPlan = ownerPlan === 'pro' ? 'Agency (₹1,999/mo) for unlimited bots' : 'Pro (₹499/mo) for up to 5 bots';
+    const nextPlan = ownerPlan === 'pro' ? 'Agency (₹1,999/mo) for unlimited bots' : 'Pro (₹499/mo) for up to 2 bots';
     return res.status(403).json({
       error: `Your ${ownerPlan === 'pro' ? 'Pro' : 'Free Trial'} plan allows up to ${maxBots} website bot${maxBots === 1 ? '' : 's'}. Upgrade to ${nextPlan}.`,
       limitReached: true,
       maxBots,
       plan: ownerPlan,
       upgradeUrl
+    });
+  }
+
+  // Prevent free-trial abuse: block duplicate company name or website domain across different accounts
+  const duplicateBot = findDuplicateBotConflict(db, {
+    userId: req.user.id,
+    excludeBotId: null,
+    companyName,
+    name,
+    websiteUrl
+  });
+  if (duplicateBot) {
+    return res.status(409).json({
+      error: 'A bot for this company name or website already exists on another account. Please log in to the original account instead.',
+      duplicateBusiness: true
     });
   }
 
@@ -760,6 +810,23 @@ app.put('/api/bots/:id', requireAuth, (req, res) => {
   const db = readDb();
   const { bot, error, status } = getOwnedBot(db, req.params.id, req.user.id);
   if (error) return res.status(status).json({ error });
+
+  const nextCompanyName = typeof req.body?.companyName === 'string' ? req.body.companyName.trim() : bot.companyName;
+  const nextName = typeof req.body?.name === 'string' ? req.body.name.trim() : bot.name;
+  const nextWebsiteUrl = typeof req.body?.websiteUrl === 'string' ? req.body.websiteUrl.trim() : bot.websiteUrl;
+  const duplicateBot = findDuplicateBotConflict(db, {
+    userId: req.user.id,
+    excludeBotId: bot.id,
+    companyName: nextCompanyName,
+    name: nextName,
+    websiteUrl: nextWebsiteUrl
+  });
+  if (duplicateBot) {
+    return res.status(409).json({
+      error: 'A bot for this company name or website already exists on another account.',
+      duplicateBusiness: true
+    });
+  }
 
   const fields = ['name', 'companyName', 'websiteUrl', 'accentColor', 'welcomeMessage', 'placeholder', 'tone', 'capturePrompt', 'customInstructions'];
   for (const field of fields) {
@@ -1051,16 +1118,29 @@ app.post('/api/chat/:botId', chatLimiter, async (req, res) => {
   const owner = (db.users || []).find((u) => u.id === bot.ownerId);
   const ownerPlan = (owner?.plan || 'trial').toLowerCase();
 
-  // Enforce 30-day Free Trial OR 30-day Paid Plan expiry
+  // Enforce 30-day Free Trial (max 500 messages) OR 30-day Paid Plan expiry
   const FREE_TRIAL_DAYS = 30;
+  const FREE_TRIAL_MAX_MESSAGES = 500;
   const nowDate = new Date();
   if (!req.body?.isDashboardTest && owner) {
-    if ((ownerPlan === 'free' || ownerPlan === 'trial') && owner.createdAt) {
-      const trialEnds = new Date(owner.createdAt).getTime() + FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
-      if (Date.now() > trialEnds) {
+    if (ownerPlan === 'free' || ownerPlan === 'trial') {
+      if (owner.createdAt) {
+        const trialEnds = new Date(owner.createdAt).getTime() + FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
+        if (Date.now() > trialEnds) {
+          return res.status(402).json({
+            error: 'Your 30-day free trial has ended. Please upgrade to LeatBot Pro (₹499/mo) to continue.',
+            trialEnded: true,
+            upgradeUrl: 'https://rzp.io/rzp/Jgx5HEEM'
+          });
+        }
+      }
+      const ownerTotalMessages = (db.bots || [])
+        .filter((b) => b.ownerId === owner.id)
+        .reduce((sum, b) => sum + (b.stats?.totalMessages || 0), 0);
+      if (ownerTotalMessages >= FREE_TRIAL_MAX_MESSAGES) {
         return res.status(402).json({
-          error: 'Your 30-day free trial has ended. Please upgrade to LeatBot Pro (₹499/mo) to continue.',
-          trialEnded: true,
+          error: `Your Free Trial limit of ${FREE_TRIAL_MAX_MESSAGES} messages has been reached. Please upgrade to LeatBot Pro (₹499/mo) to continue.`,
+          trialLimitReached: true,
           upgradeUrl: 'https://rzp.io/rzp/Jgx5HEEM'
         });
       }
@@ -1358,12 +1438,101 @@ app.post('/api/billing/razorpay/webhook', (req, res) => {
 });
 
 // ─── Clean Page Routes ────────────────────────────────────────────────────────
+// ─── Admin Access & Overview Routes (Strictly Admin Email Only) ──────────────
+const ADMIN_EMAILS = new Set(
+  (process.env.ADMIN_EMAILS || 'ayushman7310@gmail.com')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+function isAdminUser(user) {
+  return Boolean(user && ADMIN_EMAILS.has(String(user.email || '').trim().toLowerCase()));
+}
+
+function requireAdmin(req, res, next) {
+  requireAuth(req, res, () => {
+    if (!isAdminUser(req.user)) {
+      return res.status(403).json({ error: 'Forbidden: admin access only.' });
+    }
+    next();
+  });
+}
+
+app.get('/api/admin/overview', requireAdmin, (req, res) => {
+  const db = readDb();
+  const bots = db.bots || [];
+  const leads = db.leads || [];
+  const users = (db.users || []).map((u) => {
+    const userBots = bots.filter((b) => b.ownerId === u.id);
+    const botIdSet = new Set(userBots.map((b) => b.id));
+    const userLeads = leads.filter((l) => botIdSet.has(l.botId));
+    const totalChats = userBots.reduce((s, b) => s + (b.stats?.totalChats || 0), 0);
+    const totalMessages = userBots.reduce((s, b) => s + (b.stats?.totalMessages || 0), 0);
+    const plan = (u.plan || 'trial').toLowerCase();
+    return {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      plan,
+      planExpiresAt: u.planExpiresAt || null,
+      createdAt: u.createdAt || null,
+      botCount: userBots.length,
+      bots: userBots.map((b) => ({
+        id: b.id,
+        name: b.companyName || b.name,
+        websiteUrl: b.websiteUrl || '',
+        messages: b.stats?.totalMessages || 0
+      })),
+      totalChats,
+      totalMessages,
+      leadsCount: userLeads.length,
+      hasOwnGeminiKey: Boolean((u.geminiApiKey || '').trim()),
+      alertEmailVerified: Boolean(u.alertEmailVerified)
+    };
+  });
+
+  users.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+  res.json({
+    summary: {
+      totalUsers: users.length,
+      paidUsers: users.filter((u) => u.plan === 'pro' || u.plan === 'agency').length,
+      totalBots: bots.length,
+      totalMessages: users.reduce((s, u) => s + u.totalMessages, 0),
+      totalLeads: leads.length
+    },
+    users
+  });
+});
+
+app.put('/api/admin/users/:id/plan', requireAdmin, (req, res) => {
+  const db = readDb();
+  const user = (db.users || []).find((u) => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+
+  const plan = String(req.body?.plan || '').toLowerCase();
+  if (!['trial', 'pro', 'agency'].includes(plan)) {
+    return res.status(400).json({ error: 'Invalid plan. Use trial, pro, or agency.' });
+  }
+  user.plan = plan;
+  user.planExpiresAt = plan === 'trial'
+    ? null
+    : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  writeDb(db);
+  res.json({ ok: true, id: user.id, email: user.email, plan: user.plan, planExpiresAt: user.planExpiresAt });
+});
+
 app.get('/login', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
 
 app.get('/dashboard', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'dashboard.html'));
+});
+
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
 app.get('/demo', (req, res) => {
