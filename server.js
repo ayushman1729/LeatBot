@@ -1599,6 +1599,10 @@ app.get('/terms', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'terms.html'));
 });
 
+app.get('/help', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'help.html'));
+});
+
 initStore().then(() => {
   app.listen(PORT, () => {
     console.log(`LeatBot AI running at http://localhost:${PORT} (storage: ${getStorageMode()})`);
